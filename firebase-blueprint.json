@@ -1,0 +1,441 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated PigaPlay Tanzania user profile and TZS wallet balances.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "balance": {
+          "type": "number"
+        },
+        "bonusBalance": {
+          "type": "number"
+        },
+        "totalDeposited": {
+          "type": "number"
+        },
+        "suspended": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "phone",
+        "balance",
+        "bonusBalance",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Explicit admin role assignment keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "assignedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "assignedByUid",
+        "assignedByEmail",
+        "createdAt"
+      ]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration managed by admins.",
+      "type": "object",
+      "properties": {
+        "minDeposit": { "type": "number" },
+        "maxDeposit": { "type": "number" },
+        "minWithdraw": { "type": "number" },
+        "minBetStake": { "type": "number" },
+        "jackpotTicketPrice": { "type": "number" },
+        "jackpotPrizePool": { "type": "number" },
+        "weeklyCashbackPercent": { "type": "number" },
+        "pigaBonusMaxPercent": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "minDeposit",
+        "maxDeposit",
+        "minWithdraw",
+        "minBetStake",
+        "jackpotTicketPrice",
+        "jackpotPrizePool",
+        "weeklyCashbackPercent",
+        "pigaBonusMaxPercent",
+        "maintenanceMode",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Admin-managed sportsbook match overrides (odds, live scores, suspension).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sport": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "countryId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "countryName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "countryFlag": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "leagueId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "leagueName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "homeTeam": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "awayTeam": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kickoff": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "timeBucket": { "type": "string", "enum": ["today", "tomorrow", "weekend"] },
+        "isLive": { "type": "boolean" },
+        "liveMinute": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "homeScore": { "type": "number" },
+        "awayScore": { "type": "number" },
+        "primarySuspended": { "type": "boolean" },
+        "odds1": { "type": "number" },
+        "oddsX": { "type": "number" },
+        "odds2": { "type": "number" },
+        "twoWayOnly": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "published", "rejected"] },
+        "gameStatus": { "type": "string", "enum": ["upcoming", "live", "completed"] },
+        "matchDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "startTimeIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "source": { "type": "string", "enum": ["espn", "manual"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sport",
+        "countryId",
+        "countryName",
+        "countryFlag",
+        "leagueId",
+        "leagueName",
+        "homeTeam",
+        "awayTeam",
+        "kickoff",
+        "timeBucket",
+        "isLive",
+        "primarySuspended",
+        "odds1",
+        "odds2",
+        "twoWayOnly",
+        "approvalStatus",
+        "gameStatus",
+        "matchDate",
+        "updatedAt"
+      ]
+    },
+    "BetTicket": {
+      "title": "BetTicket",
+      "description": "Placed sportsbook, outright, or jackpot bet ticket belonging to a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "betCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["single", "multi", "jackpot"]
+        },
+        "placedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "stake": { "type": "number" },
+        "totalOdds": { "type": "number" },
+        "bonusPercent": { "type": "number" },
+        "potentialPayout": { "type": "number" },
+        "cashoutOffer": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["open", "won", "lost", "cashed_out"]
+        },
+        "selections": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "betCode",
+        "type",
+        "placedAt",
+        "stake",
+        "totalOdds",
+        "bonusPercent",
+        "potentialPayout",
+        "cashoutOffer",
+        "status",
+        "selections",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable wallet transaction ledger item.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "withdraw", "bet", "win", "cashout"]
+        },
+        "provider": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "amount": { "type": "number" },
+        "timestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reference": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "type", "amount", "timestamp", "reference", "createdAt"]
+    },
+    "SharedBookingSlip": {
+      "title": "SharedBookingSlip",
+      "description": "Shareable booking code document allowing players (or qualified depositors) to load shared bet slips.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "betCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "minTotalDeposit": {
+          "type": "number"
+        },
+        "isAdminCode": {
+          "type": "boolean"
+        },
+        "selections": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "betCode", "selections", "createdAt"]
+    },
+    "SharedBookingSlipMeta": {
+      "title": "SharedBookingSlipMeta",
+      "description": "Lightweight booking code metadata storing eligibility requirement without exposing picks.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "betCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "minTotalDeposit": {
+          "type": "number"
+        },
+        "matchCount": {
+          "type": "number"
+        },
+        "isAdminCode": {
+          "type": "boolean"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "betCode",
+        "minTotalDeposit",
+        "matchCount",
+        "isAdminCode",
+        "createdAt"
+      ]
+    },
+    "PendingDeposit": {
+      "title": "PendingDeposit",
+      "description": "Tracks an initiated HarakaPay USSD push deposit awaiting or confirming settlement.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["mpesa", "tigopesa", "airtel", "halopesa"]
+        },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "amount": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "failed"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "orderId",
+        "provider",
+        "phone",
+        "amount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and TZS wallet balance."
+    },
+    "/users/{userId}/bets/{betId}": {
+      "schema": { "$ref": "#/entities/BetTicket" },
+      "description": "User's placed bets subcollection."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "User's wallet transaction history subcollection."
+    },
+    "/users/{userId}/pendingDeposits/{orderId}": {
+      "schema": { "$ref": "#/entities/PendingDeposit" },
+      "description": "User's HarakaPay USSD push deposit tracking records."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Admin role assignment documents."
+    },
+    "/platform/settings": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration (deposit limits, min stake, jackpot pool, cashback %)."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Admin-managed sportsbook fixtures and live odds."
+    },
+    "/sharedSlips/{betCode}": {
+      "schema": { "$ref": "#/entities/SharedBookingSlip" },
+      "description": "Shareable booking codes keyed by betCode (deposit-gated when minTotalDeposit > 0)."
+    },
+    "/sharedSlipMeta/{betCode}": {
+      "schema": { "$ref": "#/entities/SharedBookingSlipMeta" },
+      "description": "Booking code eligibility metadata keyed by betCode."
+    }
+  }
+}

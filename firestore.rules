@@ -1,0 +1,646 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'sudowhoamiadmin@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSelectionItem(item) {
+      return item is map
+        && item.keys().hasAll([
+          'matchId',
+          'outcomeId',
+          'matchLabel',
+          'leagueName',
+          'marketName',
+          'selectionLabel',
+          'odds',
+          'isLive'
+        ])
+        && item.keys().hasOnly([
+          'matchId',
+          'outcomeId',
+          'matchLabel',
+          'leagueName',
+          'marketName',
+          'selectionLabel',
+          'odds',
+          'isLive'
+        ])
+        && item.matchId is string && item.matchId.size() >= 1 && item.matchId.size() <= 80
+        && item.outcomeId is string && item.outcomeId.size() >= 1 && item.outcomeId.size() <= 80
+        && item.matchLabel is string && item.matchLabel.size() >= 1 && item.matchLabel.size() <= 140
+        && item.leagueName is string && item.leagueName.size() >= 1 && item.leagueName.size() <= 100
+        && item.marketName is string && item.marketName.size() >= 1 && item.marketName.size() <= 80
+        && item.selectionLabel is string && item.selectionLabel.size() >= 1 && item.selectionLabel.size() <= 100
+        && item.odds is number && item.odds >= 1.0 && item.odds <= 1000000.0
+        && item.isLive is bool;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'phone',
+          'balance',
+          'bonusBalance',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'phone',
+          'balance',
+          'bonusBalance',
+          'totalDeposited',
+          'suspended',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 24
+        && data.balance is number && data.balance >= 0 && data.balance <= 1000000000
+        && data.bonusBalance is number && data.bonusBalance >= 0 && data.bonusBalance <= 100000000
+        && (!('totalDeposited' in data) || (data.totalDeposited is number && data.totalDeposited >= 0 && data.totalDeposited <= 1000000000))
+        && (!('suspended' in data) || data.suspended is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data, adminUid) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'assignedByUid',
+          'assignedByEmail',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'assignedByUid',
+          'assignedByEmail',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isValidId(data.assignedByUid)
+        && data.assignedByUid == request.auth.uid
+        && data.assignedByEmail is string && data.assignedByEmail.size() >= 3 && data.assignedByEmail.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+          'minDeposit',
+          'maxDeposit',
+          'minWithdraw',
+          'minBetStake',
+          'jackpotTicketPrice',
+          'jackpotPrizePool',
+          'weeklyCashbackPercent',
+          'pigaBonusMaxPercent',
+          'maintenanceMode',
+          'updatedByEmail',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'minDeposit',
+          'maxDeposit',
+          'minWithdraw',
+          'minBetStake',
+          'jackpotTicketPrice',
+          'jackpotPrizePool',
+          'weeklyCashbackPercent',
+          'pigaBonusMaxPercent',
+          'maintenanceMode',
+          'updatedByEmail',
+          'updatedAt'
+        ])
+        && data.minDeposit is number && data.minDeposit >= 100 && data.minDeposit <= 10000000
+        && data.maxDeposit is number && data.maxDeposit >= data.minDeposit && data.maxDeposit <= 100000000
+        && data.minWithdraw is number && data.minWithdraw >= 100 && data.minWithdraw <= 10000000
+        && data.minBetStake is number && data.minBetStake >= 50 && data.minBetStake <= 1000000
+        && data.jackpotTicketPrice is number && data.jackpotTicketPrice >= 100 && data.jackpotTicketPrice <= 100000
+        && data.jackpotPrizePool is number && data.jackpotPrizePool >= 100000 && data.jackpotPrizePool <= 2000000000
+        && data.weeklyCashbackPercent is number && data.weeklyCashbackPercent >= 0 && data.weeklyCashbackPercent <= 50
+        && data.pigaBonusMaxPercent is number && data.pigaBonusMaxPercent >= 0 && data.pigaBonusMaxPercent <= 500
+        && data.maintenanceMode is bool
+        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, matchId) {
+      return data.keys().hasAll([
+          'id',
+          'sport',
+          'countryId',
+          'countryName',
+          'countryFlag',
+          'leagueId',
+          'leagueName',
+          'homeTeam',
+          'awayTeam',
+          'kickoff',
+          'timeBucket',
+          'isLive',
+          'primarySuspended',
+          'odds1',
+          'odds2',
+          'twoWayOnly',
+          'approvalStatus',
+          'gameStatus',
+          'matchDate',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'sport',
+          'countryId',
+          'countryName',
+          'countryFlag',
+          'leagueId',
+          'leagueName',
+          'homeTeam',
+          'awayTeam',
+          'kickoff',
+          'timeBucket',
+          'isLive',
+          'liveMinute',
+          'homeScore',
+          'awayScore',
+          'primarySuspended',
+          'odds1',
+          'oddsX',
+          'odds2',
+          'twoWayOnly',
+          'approvalStatus',
+          'gameStatus',
+          'matchDate',
+          'startTimeIso',
+          'source',
+          'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == matchId
+        && data.sport is string && data.sport.size() >= 1 && data.sport.size() <= 30
+        && data.countryId is string && data.countryId.size() >= 1 && data.countryId.size() <= 40
+        && data.countryName is string && data.countryName.size() >= 1 && data.countryName.size() <= 60
+        && data.countryFlag is string && data.countryFlag.size() >= 1 && data.countryFlag.size() <= 32
+        && data.leagueId is string && data.leagueId.size() >= 1 && data.leagueId.size() <= 40
+        && data.leagueName is string && data.leagueName.size() >= 1 && data.leagueName.size() <= 80
+        && data.homeTeam is string && data.homeTeam.size() >= 1 && data.homeTeam.size() <= 80
+        && data.awayTeam is string && data.awayTeam.size() >= 1 && data.awayTeam.size() <= 80
+        && data.kickoff is string && data.kickoff.size() >= 1 && data.kickoff.size() <= 40
+        && data.timeBucket in ['today', 'tomorrow', 'weekend']
+        && data.isLive is bool
+        && (!('liveMinute' in data) || (data.liveMinute is string && data.liveMinute.size() <= 30))
+        && (!('homeScore' in data) || (data.homeScore is number && data.homeScore >= 0 && data.homeScore <= 500))
+        && (!('awayScore' in data) || (data.awayScore is number && data.awayScore >= 0 && data.awayScore <= 500))
+        && data.primarySuspended is bool
+        && data.odds1 is number && data.odds1 >= 1.01 && data.odds1 <= 1000
+        && (!('oddsX' in data) || (data.oddsX is number && data.oddsX >= 1.01 && data.oddsX <= 1000))
+        && data.odds2 is number && data.odds2 >= 1.01 && data.odds2 <= 1000
+        && data.twoWayOnly is bool
+        && data.approvalStatus in ['pending', 'published', 'rejected']
+        && data.gameStatus in ['upcoming', 'live', 'completed']
+        && data.matchDate is string && data.matchDate.size() == 10 && data.matchDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (!('startTimeIso' in data) || (data.startTimeIso is string && data.startTimeIso.size() <= 40))
+        && (!('source' in data) || data.source in ['espn', 'manual'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBetTicket(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'betCode',
+          'type',
+          'placedAt',
+          'stake',
+          'totalOdds',
+          'bonusPercent',
+          'potentialPayout',
+          'cashoutOffer',
+          'status',
+          'selections',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'betCode',
+          'type',
+          'placedAt',
+          'stake',
+          'totalOdds',
+          'bonusPercent',
+          'potentialPayout',
+          'cashoutOffer',
+          'status',
+          'selections',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.betCode is string && data.betCode.size() >= 4 && data.betCode.size() <= 20 && data.betCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.type in ['single', 'multi', 'jackpot']
+        && data.placedAt is string && data.placedAt.size() >= 1 && data.placedAt.size() <= 40
+        && data.stake is number && data.stake >= 50 && data.stake <= 50000000
+        && data.totalOdds is number && data.totalOdds >= 1 && data.totalOdds <= 1000000
+        && data.bonusPercent is number && data.bonusPercent >= 0 && data.bonusPercent <= 500
+        && data.potentialPayout is number && data.potentialPayout >= 0 && data.potentialPayout <= 2000000000
+        && data.cashoutOffer is number && data.cashoutOffer >= 0 && data.cashoutOffer <= 2000000000
+        && data.status in ['open', 'won', 'lost', 'cashed_out']
+        && data.selections is list && data.selections.size() >= 1 && data.selections.size() <= 20
+        && isValidSelectionItem(data.selections[0])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'type',
+          'amount',
+          'timestamp',
+          'reference',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'type',
+          'provider',
+          'amount',
+          'timestamp',
+          'reference',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.type in ['deposit', 'withdraw', 'bet', 'win', 'cashout']
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 20))
+        && data.amount is number && data.amount >= 0 && data.amount <= 2000000000
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40
+        && data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPendingDeposit(data, userId, orderIdParam) {
+      return data.keys().hasAll([
+          'uid',
+          'orderId',
+          'provider',
+          'phone',
+          'amount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'orderId',
+          'provider',
+          'phone',
+          'amount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.orderId is string && data.orderId == orderIdParam
+        && data.orderId.size() >= 4 && data.orderId.size() <= 64 && data.orderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.provider in ['mpesa', 'tigopesa', 'airtel', 'halopesa']
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24
+        && data.amount is number && data.amount >= 100 && data.amount <= 100000000
+        && data.status in ['pending', 'completed', 'failed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedSlip(data, betCodeParam) {
+      return data.keys().hasAll([
+          'authorUid',
+          'betCode',
+          'selections',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorUid',
+          'betCode',
+          'title',
+          'minTotalDeposit',
+          'isAdminCode',
+          'selections',
+          'createdAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorUid == request.auth.uid
+        && data.betCode is string && data.betCode == betCodeParam
+        && data.betCode.size() >= 4 && data.betCode.size() <= 20 && data.betCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('title' in data) || (data.title is string && data.title.size() <= 80))
+        && (!('minTotalDeposit' in data) || (data.minTotalDeposit is number && data.minTotalDeposit >= 0 && data.minTotalDeposit <= 100000000))
+        && (!('isAdminCode' in data) || data.isAdminCode is bool)
+        && data.selections is list && data.selections.size() >= 1 && data.selections.size() <= 20
+        && isValidSelectionItem(data.selections[0])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSharedSlipMeta(data, betCodeParam) {
+      return data.keys().hasAll([
+          'authorUid',
+          'betCode',
+          'minTotalDeposit',
+          'matchCount',
+          'isAdminCode',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorUid',
+          'betCode',
+          'title',
+          'minTotalDeposit',
+          'matchCount',
+          'isAdminCode',
+          'createdAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.authorUid == request.auth.uid
+        && data.betCode is string && data.betCode == betCodeParam
+        && data.betCode.size() >= 4 && data.betCode.size() <= 20 && data.betCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && (!('title' in data) || (data.title is string && data.title.size() <= 80))
+        && data.minTotalDeposit is number && data.minTotalDeposit >= 0 && data.minTotalDeposit <= 100000000
+        && data.matchCount is number && data.matchCount >= 1 && data.matchCount <= 20
+        && data.isAdminCode is bool
+        && data.createdAt is timestamp;
+    }
+
+    function meetsSlipDepositRequirement(slipData, uid) {
+      return !('minTotalDeposit' in slipData)
+        || slipData.minTotalDeposit <= 0
+        || (
+          exists(/databases/$(database)/documents/users/$(uid))
+          && 'totalDeposited' in get(/databases/$(database)/documents/users/$(uid)).data
+          && get(/databases/$(database)/documents/users/$(uid)).data.totalDeposited >= slipData.minTotalDeposit
+        );
+    }
+
+    // CollectionGroup rule so admins can list/settle open bets across all users
+    match /{path=**}/bets/{betId} {
+      allow list, get: if isAdmin();
+    }
+
+    // Admin Role Grants
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(adminUid)
+        && isAdmin()
+        && isValidAdminGrant(incoming(), adminUid)
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // Platform Global Settings (min deposit, min stake, jackpot pool, maintenance)
+    match /platform/{docId} {
+      allow get: if docId == 'settings';
+      allow list: if false;
+
+      allow create, update: if docId == 'settings'
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Admin-managed Sportsbook Fixtures (only published fixtures readable by players; all statuses readable by admins)
+    match /matches/{matchId} {
+      allow get, list: if isAdmin()
+        || ('approvalStatus' in resource.data && resource.data.approvalStatus == 'published');
+
+      allow create, update: if isValidId(matchId)
+        && isAdmin()
+        && isValidMatchRecord(incoming(), matchId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    // Private User Profiles & Wallet
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().balance == 125000
+        && incoming().bonusBalance == 15000
+        && (!('totalDeposited' in incoming()) || incoming().totalDeposited == 0)
+        && (!('suspended' in incoming()) || incoming().suspended == false);
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'phone',
+            'balance',
+            'bonusBalance',
+            'totalDeposited',
+            'suspended',
+            'updatedAt'
+          ]))
+          ||
+          (isOwner(userId) && (!('suspended' in existing()) || existing().suspended == false) && (!('totalDeposited' in incoming()) || !('totalDeposited' in existing()) || incoming().totalDeposited >= existing().totalDeposited) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'phone',
+            'balance',
+            'bonusBalance',
+            'totalDeposited',
+            'updatedAt'
+          ]))
+        );
+
+      allow delete: if false;
+
+      // User Bet Tickets Subcollection (Master Gate checks parent /users/{userId})
+      match /bets/{betId} {
+        allow get: if isValidId(userId) && isValidId(betId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && resource.data.uid == request.auth.uid);
+
+        allow create: if isValidId(userId)
+          && isValidId(betId)
+          && isOwner(userId)
+          && isValidBetTicket(incoming(), userId)
+          && incoming().uid == request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(betId)
+          && isValidBetTicket(incoming(), userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && existing().status == 'open'
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin() && incoming().status in ['won', 'lost', 'cashed_out'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'cashoutOffer',
+              'updatedAt'
+            ]))
+            ||
+            (isOwner(userId) && incoming().status == 'cashed_out' && incoming().cashoutOffer == 0 && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'cashoutOffer',
+              'updatedAt'
+            ]))
+          );
+
+        allow delete: if false;
+      }
+
+      // User Wallet Transactions Subcollection (Immutable Audit Trail)
+      match /transactions/{txId} {
+        allow get: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && resource.data.uid == request.auth.uid);
+
+        allow create: if isValidId(userId)
+          && isValidId(txId)
+          && (isOwner(userId) || isAdmin())
+          && isValidTransaction(incoming(), userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+
+      // User HarakaPay USSD Push Deposit Orders
+      match /pendingDeposits/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && resource.data.uid == request.auth.uid);
+
+        allow create: if isValidId(userId)
+          && isValidId(orderId)
+          && isOwner(userId)
+          && isValidPendingDeposit(incoming(), userId, orderId)
+          && incoming().uid == request.auth.uid
+          && incoming().status == 'pending'
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(orderId)
+          && isOwner(userId)
+          && isValidPendingDeposit(incoming(), userId, orderId)
+          && existing().status == 'pending'
+          && incoming().status in ['completed', 'failed']
+          && incoming().uid == existing().uid
+          && incoming().orderId == existing().orderId
+          && incoming().amount == existing().amount
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(orderId) && isOwner(userId);
+      }
+    }
+
+    // Shared Booking Codes (admin-listable; exact-code get gated by minTotalDeposit)
+    match /sharedSlips/{betCode} {
+      allow get: if isValidId(betCode)
+        && isSignedIn()
+        && (isAdmin() || meetsSlipDepositRequirement(resource.data, request.auth.uid));
+      allow list: if isAdmin();
+
+      allow create: if isValidId(betCode)
+        && isSignedIn()
+        && isValidSharedSlip(incoming(), betCode)
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            (!('isAdminCode' in incoming()) || incoming().isAdminCode == false)
+            && (!('minTotalDeposit' in incoming()) || incoming().minTotalDeposit == 0)
+          )
+        );
+
+      allow update: if false;
+      allow delete: if isValidId(betCode) && isAdmin();
+    }
+
+    // Shared Booking Code Metadata (allows UI to show eligibility threshold cleanly before reading selections)
+    match /sharedSlipMeta/{betCode} {
+      allow get: if isValidId(betCode) && isSignedIn();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(betCode)
+        && isSignedIn()
+        && isValidSharedSlipMeta(incoming(), betCode)
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (incoming().isAdminCode == false && incoming().minTotalDeposit == 0)
+        );
+
+      allow update: if false;
+      allow delete: if isValidId(betCode) && isAdmin();
+    }
+  }
+}
