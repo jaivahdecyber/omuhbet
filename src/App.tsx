@@ -1099,14 +1099,22 @@ export default function App() {
           }),
         });
 
-        const data = (await res.json().catch(() => ({}))) as HarakaPayCollectResponse;
+        const rawText = await res.text();
+        let data: HarakaPayCollectResponse = { success: false };
+        try {
+          data = JSON.parse(rawText) as HarakaPayCollectResponse;
+        } catch {
+          data = { success: false };
+        }
         if (!res.ok || !data.success || !data.order_id) {
           return {
             success: false,
             error:
               data.error ||
               data.message ||
-              'HarakaPay could not send the USSD push prompt.',
+              (rawText
+                ? `Deposit API HTTP ${res.status}: ${rawText.slice(0, 140)}`
+                : `HarakaPay could not send the USSD push prompt (HTTP ${res.status}).`),
           };
         }
 
@@ -1188,11 +1196,21 @@ export default function App() {
           }
         );
 
-        const data = (await res.json().catch(() => ({}))) as HarakaPayStatusResponse;
+        const rawText = await res.text();
+        let data: HarakaPayStatusResponse = { success: false };
+        try {
+          data = JSON.parse(rawText) as HarakaPayStatusResponse;
+        } catch {
+          data = { success: false };
+        }
         if (!res.ok || !data.success || !data.payment) {
           return {
             status: 'error',
-            message: data.error || 'Failed to verify HarakaPay payment status.',
+            message:
+              data.error ||
+              (rawText
+                ? `Status API HTTP ${res.status}: ${rawText.slice(0, 120)}`
+                : `Failed to verify HarakaPay payment status (HTTP ${res.status}).`),
           };
         }
 
@@ -1331,11 +1349,21 @@ export default function App() {
           Authorization: `Bearer ${idToken}`,
         },
       });
-      const data = (await res.json().catch(() => ({}))) as HarakaPayBalanceResponse;
+      const rawText = await res.text();
+      let data: HarakaPayBalanceResponse = { success: false };
+      try {
+        data = JSON.parse(rawText) as HarakaPayBalanceResponse;
+      } catch {
+        data = { success: false };
+      }
       if (!res.ok || !data.success) {
         return {
           success: false,
-          error: data.error || 'Could not fetch HarakaPay wallet balance.',
+          error:
+            data.error ||
+            (rawText
+              ? `Balance API HTTP ${res.status}: ${rawText.slice(0, 120)}`
+              : `Could not fetch HarakaPay wallet balance (HTTP ${res.status}).`),
         };
       }
       return data;
