@@ -11,6 +11,7 @@ interface HeaderProps {
   onToggleLanguage: () => void;
   user: UserAccount | null;
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
   authReady: boolean;
   onQuickGoogleSignIn: (pendingPhone: string) => Promise<void>;
   onOpenAuthModal: () => void;
@@ -25,6 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleLanguage,
   user,
   isAdmin,
+  isSuperAdmin = false,
   authReady,
   onQuickGoogleSignIn,
   onOpenAuthModal,
@@ -188,7 +190,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <nav
             aria-label="Product navigation"
-            className="flex items-center gap-4 lg:gap-7 h-full overflow-x-auto"
+            className="min-w-0 flex-1 flex items-center gap-4 lg:gap-7 h-full overflow-x-auto"
           >
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
@@ -223,11 +225,19 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-extrabold whitespace-nowrap shrink-0 border transition-colors ${
                   activeTab === 'admin'
                     ? 'bg-[#F7C600] border-[#F7C600] text-[#061838]'
-                    : 'bg-[#0E2B5C] border-[#F7C600]/60 text-[#F7C600] hover:bg-[#143975]'
+                    : 'bg-[#0E2B5C] border-[#F7C600]/80 text-[#F7C600] hover:bg-[#143975]'
                 }`}
               >
                 <Shield className="w-3.5 h-3.5" />
-                <span>{language === 'sw' ? 'UTAWALA' : 'ADMIN'}</span>
+                <span>
+                  {isSuperAdmin
+                    ? language === 'sw'
+                      ? 'SUPER ADMIN'
+                      : 'SUPER ADMIN'
+                    : language === 'sw'
+                    ? 'UTAWALA'
+                    : 'ADMIN'}
+                </span>
               </button>
             )}
 

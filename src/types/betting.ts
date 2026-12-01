@@ -165,10 +165,13 @@ export interface UserAccount {
   suspended?: boolean;
 }
 
+export type AdminRole = 'admin' | 'superadmin';
+
 export interface AdminGrant {
   uid: string;
   email: string;
   displayName: string;
+  role: AdminRole;
   assignedByUid: string;
   assignedByEmail: string;
 }

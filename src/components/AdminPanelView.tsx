@@ -29,6 +29,7 @@ import {
   AdminBetTicket,
   AdminBookingCode,
   AdminGrant,
+  AdminRole,
   BetSlipSelection,
   HarakaPayBalanceResponse,
   Match,
@@ -46,6 +47,7 @@ import { formatTZS } from '../data/sportsData';
 interface AdminPanelViewProps {
   currentUser: UserAccount;
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
   settings: PlatformSettings;
   matches: Match[];
   currentEatDate: string;
@@ -61,6 +63,7 @@ type AdminSubTab = 'users' | 'codes' | 'settings' | 'matches' | 'bets';
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   currentUser,
   isAdmin,
+  isSuperAdmin = false,
   settings,
   matches,
   currentEatDate,
@@ -75,6 +78,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [adminGrants, setAdminGrants] = useState<Record<string, AdminGrant>>({});
   const [allBets, setAllBets] = useState<AdminBetTicket[]>([]);
   const [userSearch, setUserSearch] = useState('');
+  const [roleStatusMsg, setRoleStatusMsg] = useState('');
   const [betFilter, setBetFilter] = useState<'all' | 'open' | 'settled'>('all');
 
   // Balance Adjust Modal State
@@ -185,10 +189,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         const map: Record<string, AdminGrant> = {};
         snap.docs.forEach((d) => {
           const data = d.data();
+          const role: AdminRole =
+            data.role === 'superadmin' ? 'superadmin' : 'admin';
           map[d.id] = {
             uid: data.uid || d.id,
             email: data.email || '',
             displayName: data.displayName || '',
+            role,
             assignedByUid: data.assignedByUid || '',
             assignedByEmail: data.assignedByEmail || '',
           };
@@ -277,21 +284,56 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     );
   }
 
-  const handleToggleAdmin = async (target: UserAccount) => {
+  const handleAssignAdminRole = async (
+    target: UserAccount,
+    nextRole: AdminRole | 'revoke'
+  ) => {
     if (target.email === 'sudowhoamiadmin@gmail.com') return;
-    const isCurrentlyAdmin = Boolean(adminGrants[target.uid]);
+    setRoleStatusMsg('');
+    const existingGrant = adminGrants[target.uid];
+    const cleanName = (target.name || 'User').trim().slice(0, 100) || 'User';
+    const cleanEmail =
+      (target.email || 'player@omuhbet.co.tz').trim().slice(0, 160) ||
+      'player@omuhbet.co.tz';
+    const assignerEmail =
+      (currentUser.email || 'admin@omuhbet.co.tz').trim().slice(0, 160) ||
+      'admin@omuhbet.co.tz';
+
     try {
-      if (isCurrentlyAdmin) {
-        await deleteDoc(doc(db, 'admins', target.uid));
+      if (nextRole === 'revoke') {
+        if (existingGrant) {
+          await deleteDoc(doc(db, 'admins', target.uid));
+          setRoleStatusMsg(`Revoked admin privileges for ${cleanName}.`);
+        }
+      } else if (existingGrant) {
+        await updateDoc(doc(db, 'admins', target.uid), {
+          role: nextRole,
+          displayName: cleanName,
+          assignedByUid: currentUser.uid,
+          assignedByEmail: assignerEmail,
+          updatedAt: serverTimestamp(),
+        });
+        setRoleStatusMsg(
+          nextRole === 'superadmin'
+            ? `${cleanName} is now a Super Admin and sees the admin console immediately.`
+            : `${cleanName} role updated to Admin.`
+        );
       } else {
         await setDoc(doc(db, 'admins', target.uid), {
           uid: target.uid,
-          email: target.email.slice(0, 160),
-          displayName: target.name.slice(0, 100),
+          email: cleanEmail,
+          displayName: cleanName,
+          role: nextRole,
           assignedByUid: currentUser.uid,
-          assignedByEmail: currentUser.email.slice(0, 160),
+          assignedByEmail: assignerEmail,
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
+        setRoleStatusMsg(
+          nextRole === 'superadmin'
+            ? `Assigned ${cleanName} as Super Admin — their header button updates live.`
+            : `Assigned ${cleanName} as Admin — their header button updates live.`
+        );
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `admins/${target.uid}`);
@@ -797,10 +839,12 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         <div>
           <h1 className="font-display text-3xl font-extrabold text-white flex items-center gap-2.5">
             <Shield className="w-6 h-6 text-[#F7C600]" />
-            <span>Platform Admin Console</span>
+            <span>
+              {isSuperAdmin ? 'Platform Super Admin Console' : 'Platform Admin Console'}
+            </span>
           </h1>
           <p className="text-xs text-[#93B4E8]">
-            Manage users, assign admin roles, configure deposit/bet limits, update odds, and settle tickets.
+            Manage users, assign Admin or Super Admin roles, configure deposit/bet limits, update odds, and settle tickets.
           </p>
         </div>
 
@@ -868,9 +912,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {subTab === 'users' && (
         <div className="bg-[#071A3C] border border-[#12336B] rounded-lg overflow-hidden">
           <div className="p-4 border-b border-[#113168] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-sm font-bold text-white">
-              Registered Accounts &amp; Role Assignment
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Registered Accounts &amp; Role Assignment
+              </h2>
+              {roleStatusMsg && (
+                <p className="text-[11px] font-semibold text-[#4ADE80] mt-0.5">
+                  {roleStatusMsg}
+                </p>
+              )}
+            </div>
             <input
               type="text"
               value={userSearch}
@@ -895,9 +946,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               </thead>
               <tbody className="divide-y divide-[#113168]">
                 {filteredUsers.map((u) => {
-                  const isSuper = u.email === 'sudowhoamiadmin@gmail.com';
-                  const hasAdminGrant = Boolean(adminGrants[u.uid]);
-                  const roleLabel = isSuper
+                  const isOwnerUser = u.email === 'sudowhoamiadmin@gmail.com';
+                  const grant = adminGrants[u.uid];
+                  const isAssignedSuper = grant?.role === 'superadmin';
+                  const isSuper = isOwnerUser || isAssignedSuper;
+                  const hasAdminGrant = Boolean(grant);
+                  const roleLabel = isOwnerUser
+                    ? 'Super Admin (Owner)'
+                    : isAssignedSuper
                     ? 'Super Admin'
                     : hasAdminGrant
                     ? 'Admin'
@@ -929,8 +985,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       <td className="py-3 px-4 font-semibold">
                         <span
                           className={
-                            isSuper || hasAdminGrant
-                              ? 'text-[#F7C600]'
+                            isSuper
+                              ? 'text-[#F7C600] font-extrabold'
+                              : hasAdminGrant
+                              ? 'text-[#4ADE80] font-bold'
                               : 'text-[#CBD5E1]'
                           }
                         >
@@ -947,7 +1005,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -959,22 +1017,49 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                             Adjust TZS
                           </button>
 
-                          {!isSuper && (
+                          {!isOwnerUser && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleAdmin(u)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold whitespace-nowrap ${
-                                  hasAdminGrant
-                                    ? 'bg-[#4B0B24] text-white hover:bg-[#6B1235]'
-                                    : 'bg-[#F7C600] text-[#061838] hover:bg-[#FFD426]'
-                                }`}
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>
-                                  {hasAdminGrant ? 'Revoke Admin' : 'Make Admin'}
-                                </span>
-                              </button>
+                              {!isAssignedSuper && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAssignAdminRole(u, 'superadmin')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#F7C600] hover:bg-[#FFD426] text-[#061838] font-extrabold whitespace-nowrap"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>Make Super Admin</span>
+                                </button>
+                              )}
+
+                              {!hasAdminGrant ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAssignAdminRole(u, 'admin')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#15803D] hover:bg-[#16A34A] text-white font-bold whitespace-nowrap"
+                                >
+                                  <Shield className="w-3.5 h-3.5" />
+                                  <span>Make Admin</span>
+                                </button>
+                              ) : (
+                                <>
+                                  {isAssignedSuper && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAssignAdminRole(u, 'admin')}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#0E2B5C] border border-[#1B4284] hover:border-[#F7C600] text-[#CBD5E1] hover:text-white font-semibold whitespace-nowrap"
+                                    >
+                                      <span>Set Admin</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAssignAdminRole(u, 'revoke')}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#4B0B24] hover:bg-[#6B1235] text-white font-bold whitespace-nowrap"
+                                  >
+                                    <ShieldOff className="w-3.5 h-3.5" />
+                                    <span>Revoke</span>
+                                  </button>
+                                </>
+                              )}
 
                               <button
                                 type="button"

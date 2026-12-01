@@ -6,6 +6,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   query,
   serverTimestamp,
@@ -23,6 +24,7 @@ import {
   signOutFirebase,
 } from './lib/firebase';
 import {
+  AdminRole,
   BetSlipSelection,
   CasinoCategory,
   GameLifecycleStatus,
@@ -170,6 +172,10 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [isAdminGrant, setIsAdminGrant] = useState(false);
+  const [adminGrantRole, setAdminGrantRole] = useState<AdminRole | null>(null);
+  const [rolePromotionBanner, setRolePromotionBanner] = useState<AdminRole | null>(
+    null
+  );
   const [placedBets, setPlacedBets] = useState<PlacedBet[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [pendingDeposits, setPendingDeposits] = useState<PendingDepositRecord[]>([]);
@@ -183,10 +189,18 @@ export default function App() {
   const lastAutoSyncSignatureRef = useRef<string>('');
   const syncInFlightRef = useRef<boolean>(false);
   const processingOrdersRef = useRef<Set<string>>(new Set());
+  const prevGrantRef = useRef<{ ready: boolean; granted: boolean; role: AdminRole | null }>({
+    ready: false,
+    granted: false,
+    role: null,
+  });
 
   const isBootstrappedOwner =
     firebaseUser?.email === BOOTSTRAP_ADMIN_EMAIL && firebaseUser?.emailVerified;
   const isAdmin = Boolean(isBootstrappedOwner || isAdminGrant);
+  const isSuperAdmin = Boolean(
+    isBootstrappedOwner || (isAdminGrant && adminGrantRole === 'superadmin')
+  );
 
   const liveFeedById = useMemo(() => {
     const map: Record<string, LiveFeedFixture> = {};
@@ -341,6 +355,9 @@ export default function App() {
       if (!fbUser) {
         setUser(null);
         setIsAdminGrant(false);
+        setAdminGrantRole(null);
+        setRolePromotionBanner(null);
+        prevGrantRef.current = { ready: false, granted: false, role: null };
         setPlacedBets([]);
         setTransactions([]);
         setPendingDeposits([]);
@@ -406,13 +423,53 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
     );
 
+    const adminDocRef = doc(db, 'admins', uid);
+    const applyAdminSnap = (exists: boolean, roleVal: unknown) => {
+      const nextRole: AdminRole | null = exists
+        ? roleVal === 'superadmin'
+          ? 'superadmin'
+          : 'admin'
+        : null;
+      const prev = prevGrantRef.current;
+      if (
+        prev.ready &&
+        exists &&
+        (!prev.granted || (nextRole === 'superadmin' && prev.role !== 'superadmin'))
+      ) {
+        setRolePromotionBanner(nextRole);
+      }
+      if (!exists) {
+        setRolePromotionBanner(null);
+      }
+      prevGrantRef.current = { ready: true, granted: exists, role: nextRole };
+      setIsAdminGrant(exists);
+      setAdminGrantRole(nextRole);
+    };
+
     const unsubAdmin = onSnapshot(
-      doc(db, 'admins', uid),
+      adminDocRef,
       (snap) => {
-        setIsAdminGrant(snap.exists());
+        applyAdminSnap(snap.exists(), snap.data()?.role);
       },
       (err) => handleFirestoreError(err, OperationType.GET, `admins/${uid}`)
     );
+
+    const refreshAdminFromServer = () => {
+      getDocFromServer(adminDocRef)
+        .then((snap) => {
+          applyAdminSnap(snap.exists(), snap.data()?.role);
+        })
+        .catch(() => {
+          // Live onSnapshot remains active if offline/transient
+        });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshAdminFromServer();
+      }
+    };
+    window.addEventListener('focus', refreshAdminFromServer);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     const betsQuery = query(
       collection(db, 'users', uid, 'bets'),
@@ -510,6 +567,8 @@ export default function App() {
     return () => {
       unsubUser();
       unsubAdmin();
+      window.removeEventListener('focus', refreshAdminFromServer);
+      document.removeEventListener('visibilitychange', handleVisibility);
       unsubBets();
       unsubTx();
       unsubPendingDeposits();
@@ -1539,6 +1598,7 @@ export default function App() {
         onToggleLanguage={() => setLanguage((l) => (l === 'en' ? 'sw' : 'en'))}
         user={user}
         isAdmin={isAdmin}
+        isSuperAdmin={isSuperAdmin}
         authReady={authReady}
         onQuickGoogleSignIn={handleGoogleSignIn}
         onOpenAuthModal={() => setAuthOpen(true)}
@@ -1547,6 +1607,43 @@ export default function App() {
       />
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 lg:px-5 py-4 space-y-5">
+        {rolePromotionBanner && isAdmin && activeTab !== 'admin' && (
+          <div className="rounded-lg border border-[#F7C600] bg-[#0E2B5C] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[#F7C600] font-bold">
+              <Shield className="w-4 h-4 shrink-0" />
+              <span>
+                {rolePromotionBanner === 'superadmin'
+                  ? language === 'sw'
+                    ? 'Umepewa nafasi ya Super Admin! Kitufe cha Admin kimewashwa.'
+                    : 'You have been assigned Super Admin access! Your Admin Console is ready.'
+                  : language === 'sw'
+                  ? 'Umepewa nafasi ya Admin! Kitufe cha Admin kimewashwa.'
+                  : 'You have been assigned Admin access! Your Admin Console is ready.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRolePromotionBanner(null);
+                  setActiveTab('admin');
+                }}
+                className="px-3 py-1 rounded bg-[#F7C600] text-[#061838] font-extrabold whitespace-nowrap"
+              >
+                {language === 'sw' ? 'Fungua Admin' : 'Open Admin Console'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRolePromotionBanner(null)}
+                aria-label="Dismiss notification"
+                className="p-1 text-[#93B4E8] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {user?.suspended && (
           <div className="rounded-lg border border-[#EF4444]/60 bg-[#4B0B24] px-4 py-3 flex items-center gap-3 text-xs text-white">
             <AlertTriangle className="w-4 h-4 text-[#F7C600] shrink-0" />
@@ -1674,6 +1771,7 @@ export default function App() {
                 <AdminPanelView
                   currentUser={user}
                   isAdmin={isAdmin}
+                  isSuperAdmin={isSuperAdmin}
                   settings={settings}
                   matches={allAdminMatches}
                   currentEatDate={currentEatDate}

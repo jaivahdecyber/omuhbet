@@ -61,7 +61,7 @@
     },
     "AdminGrant": {
       "title": "AdminGrant",
-      "description": "Explicit admin role assignment keyed by user UID.",
+      "description": "Explicit admin or superadmin role assignment keyed by user UID.",
       "type": "object",
       "properties": {
         "uid": {
@@ -81,6 +81,10 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "superadmin"]
+        },
         "assignedByUid": {
           "type": "string",
           "minLength": 1,
@@ -96,15 +100,21 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "required": [
         "uid",
         "email",
         "displayName",
+        "role",
         "assignedByUid",
         "assignedByEmail",
-        "createdAt"
+        "createdAt",
+        "updatedAt"
       ]
     },
     "PlatformSettings": {
