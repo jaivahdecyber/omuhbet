@@ -127,8 +127,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           <p className="text-[11px] text-[#93B4E8] leading-relaxed">
             {language === 'sw'
-              ? 'Ukiingia kwa mara ya kwanza, utapokea salio la majaribio la TZS 125,000.'
-              : 'New accounts receive a starting TZS 125,000 wallet balance in Firestore.'}
+              ? 'Akaunti mpya zinaanza na salio la TZS 0. Weka pesa halisi kupitia M-Pesa, Mixx by Yas, Airtel Money au HaloPesa ili kuanza kubashiri.'
+              : 'New accounts start with a TZS 0 wallet balance. Deposit real TZS via M-Pesa, Mixx by Yas, Airtel Money, or HaloPesa to start betting.'}
           </p>
         </div>
       </div>

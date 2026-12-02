@@ -503,8 +503,8 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().balance == 125000
-        && incoming().bonusBalance == 15000
+        && incoming().balance == 0
+        && incoming().bonusBalance == 0
         && (!('totalDeposited' in incoming()) || incoming().totalDeposited == 0)
         && (!('suspended' in incoming()) || incoming().suspended == false);
 
