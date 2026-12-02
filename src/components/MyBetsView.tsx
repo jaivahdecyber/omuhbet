@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Trophy } from 'lucide-react';
 import { BetStatus, Language, Match, PlacedBet } from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import { formatTZS } from '../data/sportsData';
-import { evaluateBetOutcome } from '../utils/betSettlement';
+import {
+  calculateDynamicCashout,
+  evaluateBetOutcome,
+  findMatchForLeg,
+} from '../utils/betSettlement';
 
 interface MyBetsViewProps {
   language: Language;
   bets: PlacedBet[];
   matches?: Match[];
+  prizePool?: number;
   onCashoutBet: (betId: string) => void;
   onBrowseSports: () => void;
 }
@@ -17,6 +22,7 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
   language,
   bets,
   matches = [],
+  prizePool = 150000000,
   onCashoutBet,
   onBrowseSports,
 }) => {
@@ -26,7 +32,8 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
 
   const evaluatedBets = bets.map((bet) => ({
     bet,
-    evaluation: evaluateBetOutcome(bet, matches),
+    evaluation: evaluateBetOutcome(bet, matches, prizePool),
+    dynamicCashout: calculateDynamicCashout(bet, matches),
   }));
 
   const filtered = evaluatedBets.filter(({ evaluation }) => {
@@ -74,8 +81,8 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
           <h1 className="font-display text-3xl font-bold text-white">{t.title}</h1>
           <p className="text-xs text-[#94A3B8] mt-1">
             {language === 'sw'
-              ? 'Mechi ulizowekea mkeka zinaonyesha matokeo ya moja kwa moja na kama umeshinda au kupoteza hapa.'
-              : 'Matches you bet on stay tracked here with live scores and Won/Lost results once finished.'}
+              ? 'Mechi ulizowekea mkeka zinaonyesha matokeo ya moja kwa moja, Cashout mubashara, na kama umeshinda au kupoteza hapa.'
+              : 'Your placed matches stay tracked here with live scores, dynamic live Cashout pricing, and Won/Lost settlement.'}
           </p>
         </div>
 
@@ -119,8 +126,14 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          {filtered.map(({ bet, evaluation }) => {
+          {filtered.map(({ bet, evaluation, dynamicCashout }) => {
             const st = statusText[evaluation.effectiveStatus];
+            const isJackpot = bet.type === 'jackpot';
+            const displayPayout =
+              isJackpot && typeof evaluation.jackpotProjectedPayout === 'number'
+                ? evaluation.jackpotProjectedPayout
+                : bet.potentialPayout;
+
             return (
               <div
                 key={bet.id}
@@ -149,22 +162,33 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
                     <span>{bet.placedAt}</span>
                   </div>
 
-                  <span
-                    className={`px-2.5 py-0.5 rounded border text-xs font-bold ${st.pillClass}`}
-                  >
-                    {st.label}
-                    {evaluation.isAwaitingPayout
-                      ? language === 'sw'
-                        ? ' · Inalipwa'
-                        : ' · Settling'
-                      : ''}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {isJackpot && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-[#0E2B5C] border border-[#F7C600]/40 text-[#F7C600] font-mono text-xs font-bold">
+                        <Trophy className="w-3 h-3" />
+                        <span>
+                          {evaluation.jackpotCorrectCount ?? 0} / {bet.selections.length}{' '}
+                          {language === 'sw' ? 'Sahihi' : 'Correct'}
+                        </span>
+                      </span>
+                    )}
+                    <span
+                      className={`px-2.5 py-0.5 rounded border text-xs font-bold ${st.pillClass}`}
+                    >
+                      {st.label}
+                      {evaluation.isAwaitingPayout
+                        ? language === 'sw'
+                          ? ' · Inalipwa'
+                          : ' · Settling'
+                        : ''}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Legs */}
                 <div className="divide-y divide-[#1E2733]">
                   {bet.selections.map((leg, i) => {
-                    const liveMatch = matches.find((m) => m.id === leg.matchId);
+                    const liveMatch = findMatchForLeg(leg, matches);
                     const legStatus = evaluation.legResults[i];
                     const isLiveLeg =
                       liveMatch?.gameStatus === 'live' || liveMatch?.isLive;
@@ -217,7 +241,7 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
                   })}
                 </div>
 
-                {/* Summary & Cashout */}
+                {/* Summary & Dynamic Cashout */}
                 <div className="pt-3 border-t border-[#1E2733] flex flex-wrap items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-6 text-xs">
                     <div>
@@ -245,20 +269,20 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
                       >
                         {evaluation.effectiveStatus === 'lost'
                           ? formatTZS(0)
-                          : formatTZS(bet.potentialPayout)}
+                          : formatTZS(displayPayout)}
                       </p>
                     </div>
                   </div>
 
                   {evaluation.effectiveStatus === 'open' &&
                     bet.status === 'open' &&
-                    bet.cashoutOffer > 0 && (
+                    dynamicCashout > 0 && (
                       <button
                         type="button"
                         onClick={() => onCashoutBet(bet.id)}
                         className="px-4 py-2 rounded-md bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold font-mono tabular-nums whitespace-nowrap transition-colors"
                       >
-                        {t.cashout} {formatTZS(bet.cashoutOffer)}
+                        {t.cashout} {formatTZS(dynamicCashout)}
                       </button>
                     )}
                 </div>

@@ -114,6 +114,16 @@ const THEME_STYLES: Record<SlotPosterTheme, ThemeStyle> = {
     accent: '#FBBF24',
     titleColor: '#FEF3C7',
   },
+  dice: {
+    bg: 'from-[#0F172A] via-[#1E293B] to-[#020617]',
+    accent: '#38BDF8',
+    titleColor: '#FDE047',
+  },
+  roulette: {
+    bg: 'from-[#064E3B] via-[#7F1D1D] to-[#090D24]',
+    accent: '#F7C600',
+    titleColor: '#FEF08A',
+  },
 };
 
 function renderPosterIllustration(theme: SlotPosterTheme) {
@@ -281,6 +291,34 @@ function renderPosterIllustration(theme: SlotPosterTheme) {
         <svg viewBox="0 0 160 140" className="w-4/5 h-auto drop-shadow-lg" aria-hidden="true">
           <polygon points="80,22 122,56 80,116 38,56" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="3" />
           <polygon points="80,22 104,56 80,116 56,56" fill="#0284C7" opacity="0.65" />
+        </svg>
+      );
+    case 'dice':
+      return (
+        <svg viewBox="0 0 160 140" className="w-4/5 h-auto drop-shadow-lg" aria-hidden="true">
+          <g transform="translate(28 24) rotate(-8)">
+            <rect width="58" height="58" rx="12" fill="#F8FAFC" stroke="#38BDF8" strokeWidth="3" />
+            <circle cx="18" cy="18" r="5" fill="#061838" />
+            <circle cx="40" cy="40" r="5" fill="#061838" />
+            <circle cx="29" cy="29" r="5" fill="#EF4444" />
+          </g>
+          <g transform="translate(76 46) rotate(10)">
+            <rect width="58" height="58" rx="12" fill="#F7C600" stroke="#FEF08A" strokeWidth="3" />
+            <circle cx="17" cy="17" r="4.5" fill="#061838" />
+            <circle cx="41" cy="17" r="4.5" fill="#061838" />
+            <circle cx="17" cy="41" r="4.5" fill="#061838" />
+            <circle cx="41" cy="41" r="4.5" fill="#061838" />
+          </g>
+        </svg>
+      );
+    case 'roulette':
+      return (
+        <svg viewBox="0 0 160 140" className="w-4/5 h-auto drop-shadow-lg" aria-hidden="true">
+          <circle cx="80" cy="70" r="46" fill="#78350F" stroke="#F7C600" strokeWidth="4" />
+          <circle cx="80" cy="70" r="36" fill="#B91C1C" stroke="#FDE047" strokeWidth="2" />
+          <circle cx="80" cy="70" r="24" fill="#111827" stroke="#F7C600" strokeWidth="2" />
+          <circle cx="80" cy="70" r="9" fill="#F7C600" />
+          <circle cx="102" cy="48" r="4.5" fill="#FFFFFF" />
         </svg>
       );
     case 'eruption':

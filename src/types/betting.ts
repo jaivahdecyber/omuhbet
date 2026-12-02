@@ -120,6 +120,7 @@ export type JackpotPick = '1' | 'X' | '2' | null;
 
 export interface JackpotFixture {
   id: string;
+  matchId?: string;
   order: number;
   league: string;
   kickoff: string;
@@ -130,10 +131,17 @@ export interface JackpotFixture {
   odds2: number;
 }
 
+export interface JackpotRound {
+  roundTitle: string;
+  fixtures: JackpotFixture[];
+  updatedByEmail: string;
+}
+
 export type CasinoCategory = 'all' | 'crash' | 'slots' | 'live' | 'table';
 
 export type SlotLobbyFilter =
   | 'all'
+  | 'slots'
   | 'new'
   | 'table'
   | 'buy-bonus'
@@ -164,7 +172,9 @@ export type SlotPosterTheme =
   | 'mines'
   | 'blackjack'
   | 'holdem'
-  | 'book';
+  | 'book'
+  | 'dice'
+  | 'roulette';
 
 export interface CasinoGame {
   id: string;
@@ -178,7 +188,14 @@ export interface CasinoGame {
   image?: string;
   posterTheme: SlotPosterTheme;
   badgeText?: string;
-  interactiveType: 'crash' | 'slots' | 'roulette' | 'demo';
+  interactiveType:
+    | 'aviator'
+    | 'mines'
+    | 'dice'
+    | 'slots'
+    | 'roulette'
+    | 'blackjack'
+    | 'poker';
 }
 
 export type MobileMoneyProvider = 'mpesa' | 'tigopesa' | 'airtel' | 'halopesa';
@@ -224,6 +241,10 @@ export interface PlatformSettings {
   weeklyCashbackPercent: number;
   pigaBonusMaxPercent: number;
   maintenanceMode: boolean;
+  slotsComingSoon?: boolean;
+  liveCasinoComingSoon?: boolean;
+  skillGamesComingSoon?: boolean;
+  pokerComingSoon?: boolean;
   updatedByEmail: string;
 }
 

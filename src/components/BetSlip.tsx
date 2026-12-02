@@ -10,12 +10,17 @@ import {
 } from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import { calculatePigaBonusPercent, formatTZS } from '../data/sportsData';
-import { evaluateBetOutcome } from '../utils/betSettlement';
+import {
+  calculateDynamicCashout,
+  evaluateBetOutcome,
+  findMatchForLeg,
+} from '../utils/betSettlement';
 
 interface BetSlipProps {
   language: Language;
   selections: BetSlipSelection[];
   matches?: Match[];
+  prizePool?: number;
   onRemoveSelection: (outcomeId: string) => void;
   onClearAll: () => void;
   onLoadSelections: (sels: BetSlipSelection[]) => void;
@@ -36,6 +41,7 @@ export const BetSlip: React.FC<BetSlipProps> = ({
   language,
   selections,
   matches = [],
+  prizePool = 150000000,
   onRemoveSelection,
   onClearAll,
   onLoadSelections,
@@ -179,7 +185,7 @@ export const BetSlip: React.FC<BetSlipProps> = ({
   };
 
   const openBets = placedBets.filter(
-    (b) => evaluateBetOutcome(b, matches).effectiveStatus === 'open'
+    (b) => evaluateBetOutcome(b, matches, prizePool).effectiveStatus === 'open'
   );
 
   return (
@@ -234,12 +240,18 @@ export const BetSlip: React.FC<BetSlipProps> = ({
             </p>
           ) : (
             placedBets.slice(0, 6).map((bet) => {
-              const evaluation = evaluateBetOutcome(bet, matches);
+              const evaluation = evaluateBetOutcome(bet, matches, prizePool);
               const effStatus = evaluation.effectiveStatus;
+              const liveCashout = calculateDynamicCashout(bet, matches);
               const firstLeg = bet.selections[0];
               const firstMatch = firstLeg
-                ? matches.find((m) => m.id === firstLeg.matchId)
+                ? findMatchForLeg(firstLeg, matches)
                 : undefined;
+              const displayPayout =
+                bet.type === 'jackpot' &&
+                typeof evaluation.jackpotProjectedPayout === 'number'
+                  ? evaluation.jackpotProjectedPayout
+                  : bet.potentialPayout;
 
               return (
                 <div
@@ -262,19 +274,20 @@ export const BetSlip: React.FC<BetSlipProps> = ({
                       }`}
                     >
                       {effStatus === 'won'
-                        ? language === 'sw'
-                          ? 'Won'
-                          : 'Won'
+                        ? 'Won'
                         : effStatus === 'lost'
                         ? 'Lost'
                         : effStatus.replace('_', ' ')}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#CBD5E1] truncate">
-                    {firstLeg?.matchLabel}
-                    {bet.selections.length > 1
-                      ? ` +${bet.selections.length - 1} more`
-                      : ''}
+                    {bet.type === 'jackpot'
+                      ? `Jackpot (${evaluation.jackpotCorrectCount ?? 0}/${bet.selections.length} correct)`
+                      : `${firstLeg?.matchLabel}${
+                          bet.selections.length > 1
+                            ? ` +${bet.selections.length - 1} more`
+                            : ''
+                        }`}
                   </p>
                   {firstMatch &&
                     (firstMatch.gameStatus === 'live' ||
@@ -302,18 +315,18 @@ export const BetSlip: React.FC<BetSlipProps> = ({
                       →{' '}
                       {effStatus === 'lost'
                         ? formatTZS(0)
-                        : formatTZS(bet.potentialPayout)}
+                        : formatTZS(displayPayout)}
                     </span>
                   </div>
                   {effStatus === 'open' &&
                     bet.status === 'open' &&
-                    bet.cashoutOffer > 0 && (
+                    liveCashout > 0 && (
                       <button
                         type="button"
                         onClick={() => onCashoutBet(bet.id)}
                         className="w-full py-1.5 rounded bg-[#15803D] hover:bg-[#16A34A] text-white text-[11px] font-bold font-mono tabular-nums"
                       >
-                        Cashout {formatTZS(bet.cashoutOffer)}
+                        Cashout {formatTZS(liveCashout)}
                       </button>
                     )}
                 </div>

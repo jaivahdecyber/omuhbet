@@ -131,6 +131,10 @@
         "weeklyCashbackPercent": { "type": "number" },
         "pigaBonusMaxPercent": { "type": "number" },
         "maintenanceMode": { "type": "boolean" },
+        "slotsComingSoon": { "type": "boolean" },
+        "liveCasinoComingSoon": { "type": "boolean" },
+        "skillGamesComingSoon": { "type": "boolean" },
+        "pokerComingSoon": { "type": "boolean" },
         "updatedByEmail": {
           "type": "string",
           "minLength": 3,
@@ -154,6 +158,18 @@
         "updatedByEmail",
         "updatedAt"
       ]
+    },
+    "JackpotRound": {
+      "title": "JackpotRound",
+      "description": "Published 13-match Jackpot round fixtures managed by admins.",
+      "type": "object",
+      "properties": {
+        "roundTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fixtures": { "type": "array" },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roundTitle", "fixtures", "updatedByEmail", "updatedAt"]
     },
     "MatchRecord": {
       "title": "MatchRecord",
@@ -434,6 +450,10 @@
     "/platform/settings": {
       "schema": { "$ref": "#/entities/PlatformSettings" },
       "description": "Global platform configuration (deposit limits, min stake, jackpot pool, cashback %)."
+    },
+    "/platform/jackpot": {
+      "schema": { "$ref": "#/entities/JackpotRound" },
+      "description": "Published 13-Match Jackpot fixtures."
     },
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRecord" },

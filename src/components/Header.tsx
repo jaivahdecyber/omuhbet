@@ -3,6 +3,7 @@ import { Calendar, Gift, Shield, Smile, User } from 'lucide-react';
 import { Language, MainTab, UserAccount } from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import { formatTZS } from '../data/sportsData';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   activeTab: MainTab;
@@ -163,6 +164,9 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <User className="w-4 h-4" />
           </button>
+
+          {/* PWA Install App Button (auto-hides when installed standalone) */}
+          <PWAInstallButton language={language} />
 
           {/* Language Switcher EN / SW */}
           <button

@@ -161,6 +161,10 @@ service cloud.firestore {
           'weeklyCashbackPercent',
           'pigaBonusMaxPercent',
           'maintenanceMode',
+          'slotsComingSoon',
+          'liveCasinoComingSoon',
+          'skillGamesComingSoon',
+          'pokerComingSoon',
           'updatedByEmail',
           'updatedAt'
         ])
@@ -173,6 +177,68 @@ service cloud.firestore {
         && data.weeklyCashbackPercent is number && data.weeklyCashbackPercent >= 0 && data.weeklyCashbackPercent <= 50
         && data.pigaBonusMaxPercent is number && data.pigaBonusMaxPercent >= 0 && data.pigaBonusMaxPercent <= 500
         && data.maintenanceMode is bool
+        && (!('slotsComingSoon' in data) || data.slotsComingSoon is bool)
+        && (!('liveCasinoComingSoon' in data) || data.liveCasinoComingSoon is bool)
+        && (!('skillGamesComingSoon' in data) || data.skillGamesComingSoon is bool)
+        && (!('pokerComingSoon' in data) || data.pokerComingSoon is bool)
+        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJackpotFixture(item) {
+      return item is map
+        && item.keys().hasAll([
+          'id',
+          'order',
+          'league',
+          'kickoff',
+          'homeTeam',
+          'awayTeam',
+          'odds1',
+          'oddsX',
+          'odds2'
+        ])
+        && item.keys().hasOnly([
+          'id',
+          'matchId',
+          'order',
+          'league',
+          'kickoff',
+          'homeTeam',
+          'awayTeam',
+          'odds1',
+          'oddsX',
+          'odds2'
+        ])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 40
+        && (!('matchId' in item) || (item.matchId is string && item.matchId.size() <= 80))
+        && item.order is number && item.order >= 1 && item.order <= 13
+        && item.league is string && item.league.size() >= 1 && item.league.size() <= 80
+        && item.kickoff is string && item.kickoff.size() >= 1 && item.kickoff.size() <= 40
+        && item.homeTeam is string && item.homeTeam.size() >= 1 && item.homeTeam.size() <= 80
+        && item.awayTeam is string && item.awayTeam.size() >= 1 && item.awayTeam.size() <= 80
+        && item.odds1 is number && item.odds1 >= 1.01 && item.odds1 <= 1000
+        && item.oddsX is number && item.oddsX >= 1.01 && item.oddsX <= 1000
+        && item.odds2 is number && item.odds2 >= 1.01 && item.odds2 <= 1000;
+    }
+
+    function isValidJackpotRound(data) {
+      return data.keys().hasAll([
+          'roundTitle',
+          'fixtures',
+          'updatedByEmail',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roundTitle',
+          'fixtures',
+          'updatedByEmail',
+          'updatedAt'
+        ])
+        && data.roundTitle is string && data.roundTitle.size() >= 1 && data.roundTitle.size() <= 80
+        && data.fixtures is list && data.fixtures.size() == 13
+        && isValidJackpotFixture(data.fixtures[0])
+        && isValidJackpotFixture(data.fixtures[12])
         && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 160
         && data.updatedAt is timestamp;
     }
@@ -466,15 +532,17 @@ service cloud.firestore {
       allow delete: if isValidId(adminUid) && isAdmin();
     }
 
-    // Platform Global Settings (min deposit, min stake, jackpot pool, maintenance)
+    // Platform Global Settings & 13-Match Jackpot Round
     match /platform/{docId} {
-      allow get: if docId == 'settings';
+      allow get: if docId in ['settings', 'jackpot'];
       allow list: if false;
 
-      allow create, update: if docId == 'settings'
-        && isAdmin()
-        && isValidPlatformSettings(incoming())
-        && incoming().updatedAt == request.time;
+      allow create, update: if isAdmin()
+        && incoming().updatedAt == request.time
+        && (
+          (docId == 'settings' && isValidPlatformSettings(incoming()))
+          || (docId == 'jackpot' && isValidJackpotRound(incoming()))
+        );
 
       allow delete: if false;
     }

@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { Shuffle, Trash2 } from 'lucide-react';
-import { JackpotPick, Language, UserAccount } from '../types/betting';
+import { Shuffle, Trash2, Trophy } from 'lucide-react';
+import {
+  JackpotFixture,
+  JackpotPick,
+  Language,
+  UserAccount,
+} from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import {
   formatTZS,
@@ -11,6 +16,8 @@ import {
 interface JackpotViewProps {
   language: Language;
   user: UserAccount | null;
+  fixtures?: JackpotFixture[];
+  roundTitle?: string;
   ticketPrice: number;
   prizePool: number;
   onSubmitJackpot: (picks: Record<string, '1' | 'X' | '2'>) => void;
@@ -21,6 +28,8 @@ interface JackpotViewProps {
 export const JackpotView: React.FC<JackpotViewProps> = ({
   language,
   user,
+  fixtures = JACKPOT_FIXTURES,
+  roundTitle,
   ticketPrice,
   prizePool,
   onSubmitJackpot,
@@ -32,8 +41,9 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
   const [imgErr, setImgErr] = useState(false);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
 
-  const pickedCount = JACKPOT_FIXTURES.filter((f) => Boolean(picks[f.id])).length;
-  const isComplete = pickedCount === JACKPOT_FIXTURES.length;
+  const activeFixtures = fixtures.length > 0 ? fixtures : JACKPOT_FIXTURES;
+  const pickedCount = activeFixtures.filter((f) => Boolean(picks[f.id])).length;
+  const isComplete = pickedCount === activeFixtures.length;
 
   const handlePick = (fixtureId: string, val: '1' | 'X' | '2') => {
     setSubmittedCode(null);
@@ -47,7 +57,7 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
     setSubmittedCode(null);
     const next: Record<string, JackpotPick> = {};
     const opts: ('1' | 'X' | '2')[] = ['1', 'X', '2'];
-    JACKPOT_FIXTURES.forEach((f) => {
+    activeFixtures.forEach((f) => {
       next[f.id] = opts[Math.floor(Math.random() * opts.length)];
     });
     setPicks(next);
@@ -69,7 +79,7 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
       return;
     }
     const cleanPicks: Record<string, '1' | 'X' | '2'> = {};
-    JACKPOT_FIXTURES.forEach((f) => {
+    activeFixtures.forEach((f) => {
       const p = picks[f.id];
       if (p) cleanPicks[f.id] = p;
     });
@@ -95,7 +105,16 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
 
         <div className="relative z-20 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-2 max-w-xl">
-            <p className="text-xs font-semibold text-[#F5B700]">{t.prizePool}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-semibold text-[#F5B700]">
+                {t.prizePool}
+              </p>
+              {roundTitle && (
+                <span className="px-2 py-0.5 rounded bg-[#0E2B5C] border border-[#F7C600]/50 text-[10px] font-bold text-white">
+                  {roundTitle}
+                </span>
+              )}
+            </div>
             <h1 className="font-display text-4xl sm:text-5xl font-extrabold text-white tabular-nums text-balance">
               {formatTZS(prizePool)}
             </h1>
@@ -112,10 +131,41 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
             <div>
               <p className="text-xs text-[#94A3B8]">{t.selectedCount}</p>
               <p className="font-mono tabular-nums font-bold text-[#F5B700]">
-                {pickedCount} / {JACKPOT_FIXTURES.length}
+                {pickedCount} / {activeFixtures.length}
               </p>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Prize Tiers Strip (13/13, 12/13, 11/13) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-lg bg-[#071A3C] border border-[#F7C600]/60 p-3.5 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#F7C600]" />
+            <span className="text-xs font-extrabold text-white">
+              13 / 13 {language === 'sw' ? 'Sahihi' : 'Correct'}
+            </span>
+          </div>
+          <span className="font-mono text-xs font-extrabold text-[#F7C600]">
+            {formatTZS(prizePool)}
+          </span>
+        </div>
+        <div className="rounded-lg bg-[#071A3C] border border-[#12336B] p-3.5 flex items-center justify-between">
+          <span className="text-xs font-bold text-[#CBD5E1]">
+            12 / 13 {language === 'sw' ? 'Bonasi (5%)' : 'Consolation (5%)'}
+          </span>
+          <span className="font-mono text-xs font-bold text-[#4ADE80]">
+            {formatTZS(Math.round(prizePool * 0.05))}
+          </span>
+        </div>
+        <div className="rounded-lg bg-[#071A3C] border border-[#12336B] p-3.5 flex items-center justify-between">
+          <span className="text-xs font-bold text-[#CBD5E1]">
+            11 / 13 {language === 'sw' ? 'Bonasi (1%)' : 'Consolation (1%)'}
+          </span>
+          <span className="font-mono text-xs font-bold text-[#38BDF8]">
+            {formatTZS(Math.round(prizePool * 0.01))}
+          </span>
         </div>
       </div>
 
@@ -159,7 +209,7 @@ export const JackpotView: React.FC<JackpotViewProps> = ({
 
       {/* 13 Fixtures Table */}
       <div className="bg-[#071A3C] border border-[#12336B] rounded-lg divide-y divide-[#1E2733]">
-        {JACKPOT_FIXTURES.map((fixture) => {
+        {activeFixtures.map((fixture) => {
           const picked = picks[fixture.id];
           return (
             <div

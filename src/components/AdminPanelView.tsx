@@ -32,6 +32,8 @@ import {
   AdminRole,
   BetSlipSelection,
   HarakaPayBalanceResponse,
+  JackpotFixture,
+  JackpotRound,
   Match,
   PlatformSettings,
   SportKey,
@@ -42,13 +44,14 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { formatTZS } from '../data/sportsData';
+import { formatTZS, JACKPOT_FIXTURES } from '../data/sportsData';
 
 interface AdminPanelViewProps {
   currentUser: UserAccount;
   isAdmin: boolean;
   isSuperAdmin?: boolean;
   settings: PlatformSettings;
+  jackpotRound?: JackpotRound | null;
   matches: Match[];
   currentEatDate: string;
   feedSyncing: boolean;
@@ -58,13 +61,14 @@ interface AdminPanelViewProps {
   onFetchHarakaBalance?: () => Promise<HarakaPayBalanceResponse>;
 }
 
-type AdminSubTab = 'users' | 'codes' | 'settings' | 'matches' | 'bets';
+type AdminSubTab = 'users' | 'codes' | 'jackpot' | 'settings' | 'matches' | 'bets';
 
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   currentUser,
   isAdmin,
   isSuperAdmin = false,
   settings,
+  jackpotRound,
   matches,
   currentEatDate,
   feedSyncing,
@@ -106,6 +110,24 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   // Settings Form State
   const [formSettings, setFormSettings] = useState<PlatformSettings>(settings);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+
+  // 13-Match Jackpot Builder State
+  const [jpRoundTitle, setJpRoundTitle] = useState(
+    () => jackpotRound?.roundTitle || `OMUHBET Weekend 13 (${currentEatDate})`
+  );
+  const [jpDraftFixtures, setJpDraftFixtures] = useState<JackpotFixture[]>(() =>
+    jackpotRound?.fixtures && jackpotRound.fixtures.length === 13
+      ? jackpotRound.fixtures
+      : JACKPOT_FIXTURES
+  );
+  const [jpSavedMsg, setJpSavedMsg] = useState('');
+
+  useEffect(() => {
+    if (jackpotRound?.fixtures && jackpotRound.fixtures.length === 13) {
+      setJpDraftFixtures(jackpotRound.fixtures);
+      setJpRoundTitle(jackpotRound.roundTitle);
+    }
+  }, [jackpotRound]);
 
   // New Custom Match Form State
   const [newHome, setNewHome] = useState('');
@@ -553,34 +575,159 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     setTimeout(() => setCopiedCodeKey(null), 1800);
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistSettingsPayload = async (
+    next: PlatformSettings,
+    feedbackMsg: string
+  ) => {
     setSettingsSavedMsg('');
-    const minDep = Math.min(10000000, Math.max(100, Number(formSettings.minDeposit)));
-    const maxDep = Math.min(100000000, Math.max(minDep, Number(formSettings.maxDeposit)));
+    const minDep = Math.min(10000000, Math.max(100, Number(next.minDeposit)));
+    const maxDep = Math.min(100000000, Math.max(minDep, Number(next.maxDeposit)));
     try {
       await setDoc(doc(db, 'platform', 'settings'), {
         minDeposit: minDep,
         maxDeposit: maxDep,
-        minWithdraw: Math.min(10000000, Math.max(100, Number(formSettings.minWithdraw))),
-        minBetStake: Math.min(1000000, Math.max(50, Number(formSettings.minBetStake))),
-        jackpotTicketPrice: Math.min(100000, Math.max(100, Number(formSettings.jackpotTicketPrice))),
-        jackpotPrizePool: Math.min(2000000000, Math.max(100000, Number(formSettings.jackpotPrizePool))),
+        minWithdraw: Math.min(10000000, Math.max(100, Number(next.minWithdraw))),
+        minBetStake: Math.min(1000000, Math.max(50, Number(next.minBetStake))),
+        jackpotTicketPrice: Math.min(100000, Math.max(100, Number(next.jackpotTicketPrice))),
+        jackpotPrizePool: Math.min(2000000000, Math.max(100000, Number(next.jackpotPrizePool))),
         weeklyCashbackPercent: Math.min(
           50,
-          Math.max(0, Number(formSettings.weeklyCashbackPercent))
+          Math.max(0, Number(next.weeklyCashbackPercent))
         ),
         pigaBonusMaxPercent: Math.min(
           500,
-          Math.max(0, Number(formSettings.pigaBonusMaxPercent))
+          Math.max(0, Number(next.pigaBonusMaxPercent))
         ),
-        maintenanceMode: Boolean(formSettings.maintenanceMode),
+        maintenanceMode: Boolean(next.maintenanceMode),
+        slotsComingSoon: Boolean(next.slotsComingSoon),
+        liveCasinoComingSoon: Boolean(next.liveCasinoComingSoon),
+        skillGamesComingSoon: Boolean(next.skillGamesComingSoon),
+        pokerComingSoon: Boolean(next.pokerComingSoon),
         updatedByEmail: currentUser.email.slice(0, 160),
         updatedAt: serverTimestamp(),
       });
-      setSettingsSavedMsg('Platform settings saved and live across all users.');
+      setSettingsSavedMsg(feedbackMsg);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'platform/settings');
+    }
+  };
+
+  const handleToggleSectionComingSoon = async (
+    key:
+      | 'slotsComingSoon'
+      | 'liveCasinoComingSoon'
+      | 'skillGamesComingSoon'
+      | 'pokerComingSoon',
+    label: string
+  ) => {
+    const nextVal = !Boolean(formSettings[key]);
+    const nextSettings: PlatformSettings = {
+      ...formSettings,
+      [key]: nextVal,
+    };
+    setFormSettings(nextSettings);
+    await persistSettingsPayload(
+      nextSettings,
+      `${label} switched to ${nextVal ? 'Coming Soon' : 'Live'} across all users.`
+    );
+  };
+
+  const handleSetAllNonSportsComingSoon = async (comingSoon: boolean) => {
+    const nextSettings: PlatformSettings = {
+      ...formSettings,
+      slotsComingSoon: comingSoon,
+      liveCasinoComingSoon: comingSoon,
+      skillGamesComingSoon: comingSoon,
+      pokerComingSoon: comingSoon,
+    };
+    setFormSettings(nextSettings);
+    await persistSettingsPayload(
+      nextSettings,
+      comingSoon
+        ? 'Slots, Live Casino, Skill Games, and Poker set to Coming Soon (Sportsbook remains Live).'
+        : 'All 4 game sections (Slots, Live Casino, Skill Games, Poker) opened Live.'
+    );
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistSettingsPayload(
+      formSettings,
+      'Platform settings saved and live across all users.'
+    );
+  };
+
+  const handleAutoFillJackpot13 = () => {
+    setJpSavedMsg('');
+    const candidates = matches.filter(
+      (m) =>
+        !m.twoWayOnly &&
+        m.gameStatus === 'upcoming' &&
+        m.approvalStatus === 'published' &&
+        m.markets.main.length >= 3
+    );
+    const fallbackPending = matches.filter(
+      (m) => !m.twoWayOnly && m.gameStatus !== 'completed' && m.markets.main.length >= 3
+    );
+    const pool = [...candidates];
+    fallbackPending.forEach((m) => {
+      if (!pool.some((x) => x.id === m.id)) pool.push(m);
+    });
+
+    const built: JackpotFixture[] = [];
+    for (let i = 0; i < 13; i++) {
+      const m = pool[i];
+      if (m) {
+        built.push({
+          id: `jp-${i + 1}`,
+          matchId: m.id,
+          order: i + 1,
+          league: m.leagueName.slice(0, 60),
+          kickoff: m.kickoff.slice(0, 30),
+          homeTeam: m.homeTeam.slice(0, 60),
+          awayTeam: m.awayTeam.slice(0, 60),
+          odds1: Number((m.markets.main[0]?.odds ?? 2.1).toFixed(2)),
+          oddsX: Number((m.markets.main[1]?.odds ?? 3.2).toFixed(2)),
+          odds2: Number((m.markets.main[2]?.odds ?? 3.4).toFixed(2)),
+        });
+      } else {
+        const fb = JACKPOT_FIXTURES[i];
+        built.push({ ...fb, order: i + 1 });
+      }
+    }
+    setJpDraftFixtures(built);
+    setJpSavedMsg(
+      `Loaded ${Math.min(13, pool.length)} real sportsbook fixtures into the 13-Match Jackpot draft.`
+    );
+  };
+
+  const handleSaveJackpotRound = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setJpSavedMsg('');
+    if (jpDraftFixtures.length !== 13) return;
+    const cleanFixtures = jpDraftFixtures.map((f, idx) => ({
+      id: `jp-${idx + 1}`,
+      matchId: String(f.matchId || `jp-${idx + 1}`).slice(0, 80),
+      order: idx + 1,
+      league: String(f.league || 'League').trim().slice(0, 80) || 'League',
+      kickoff: String(f.kickoff || 'Upcoming').trim().slice(0, 40) || 'Upcoming',
+      homeTeam: String(f.homeTeam || 'Home').trim().slice(0, 80) || 'Home',
+      awayTeam: String(f.awayTeam || 'Away').trim().slice(0, 80) || 'Away',
+      odds1: Math.min(1000, Math.max(1.01, Number(f.odds1) || 2.1)),
+      oddsX: Math.min(1000, Math.max(1.01, Number(f.oddsX) || 3.2)),
+      odds2: Math.min(1000, Math.max(1.01, Number(f.odds2) || 3.4)),
+    }));
+    try {
+      await setDoc(doc(db, 'platform', 'jackpot'), {
+        roundTitle:
+          jpRoundTitle.trim().slice(0, 80) || `OMUHBET Jackpot (${currentEatDate})`,
+        fixtures: cleanFixtures,
+        updatedByEmail: currentUser.email.slice(0, 160),
+        updatedAt: serverTimestamp(),
+      });
+      setJpSavedMsg('13-Match Jackpot round published live to all players!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'platform/jackpot');
     }
   };
 
@@ -854,6 +1001,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             [
               { id: 'users', label: 'Users & Admins', icon: Users },
               { id: 'codes', label: 'Booking Codes', icon: Ticket },
+              { id: 'jackpot', label: 'Jackpot Builder', icon: Trophy },
               { id: 'settings', label: 'Platform Limits', icon: Sliders },
               { id: 'matches', label: 'Matches & Odds', icon: Trophy },
               { id: 'bets', label: 'Bet Settlement', icon: Wallet },
@@ -1498,6 +1646,161 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       )}
 
+      {/* TAB: 13-MATCH JACKPOT BUILDER */}
+      {subTab === 'jackpot' && (
+        <form
+          onSubmit={handleSaveJackpotRound}
+          className="bg-[#071A3C] border border-[#12336B] rounded-lg p-5 space-y-4"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#113168] pb-3">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                13-Match Jackpot Fixture Builder
+              </h2>
+              <p className="text-xs text-[#93B4E8]">
+                Auto-fill upcoming real 3-way fixtures from your Sportsbook feed or customize any fixture. Completed matches auto-grade tickets for 13/13, 12/13 (5%), and 11/13 (1%).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleAutoFillJackpot13}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-[#0E2B5C] border border-[#F7C600]/60 hover:bg-[#143975] text-[#F7C600] text-xs font-extrabold"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Auto-Fill 13 Real Matches</span>
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded bg-[#15803D] hover:bg-[#16A34A] text-white text-xs font-extrabold"
+              >
+                Publish 13-Match Jackpot
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-[#93B4E8] mb-1">
+                Jackpot Round Title
+              </label>
+              <input
+                type="text"
+                value={jpRoundTitle}
+                onChange={(e) => setJpRoundTitle(e.target.value)}
+                className="w-full px-3 py-2 rounded bg-[#0A224E] border border-[#1B4284] text-xs font-bold text-white"
+              />
+            </div>
+            <div className="flex items-end">
+              {jpSavedMsg && (
+                <p className="text-xs font-semibold text-[#4ADE80] pb-2">
+                  {jpSavedMsg}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#113168] border border-[#12336B] rounded-lg overflow-hidden">
+            {jpDraftFixtures.map((fix, idx) => (
+              <div
+                key={fix.id}
+                className="p-3 bg-[#0A224E]/50 grid grid-cols-1 lg:grid-cols-[42px_1fr_1fr_150px_210px] gap-2 items-center text-xs"
+              >
+                <span className="font-mono font-bold text-[#F7C600]">
+                  #{String(idx + 1).padStart(2, '0')}
+                </span>
+                <input
+                  type="text"
+                  value={fix.homeTeam}
+                  onChange={(e) =>
+                    setJpDraftFixtures((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, homeTeam: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="Home Team"
+                  className="px-2.5 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] text-white font-semibold"
+                />
+                <input
+                  type="text"
+                  value={fix.awayTeam}
+                  onChange={(e) =>
+                    setJpDraftFixtures((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, awayTeam: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="Away Team"
+                  className="px-2.5 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] text-white font-semibold"
+                />
+                <input
+                  type="text"
+                  value={fix.league}
+                  onChange={(e) =>
+                    setJpDraftFixtures((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, league: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="League"
+                  className="px-2.5 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] text-[#CBD5E1]"
+                />
+                <div className="grid grid-cols-3 gap-1">
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={1.01}
+                    value={fix.odds1}
+                    onChange={(e) =>
+                      setJpDraftFixtures((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, odds1: Number(e.target.value) } : item
+                        )
+                      )
+                    }
+                    aria-label={`Fixture ${idx + 1} Home Odds`}
+                    className="px-2 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] font-mono text-white text-center"
+                  />
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={1.01}
+                    value={fix.oddsX}
+                    onChange={(e) =>
+                      setJpDraftFixtures((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, oddsX: Number(e.target.value) } : item
+                        )
+                      )
+                    }
+                    aria-label={`Fixture ${idx + 1} Draw Odds`}
+                    className="px-2 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] font-mono text-white text-center"
+                  />
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={1.01}
+                    value={fix.odds2}
+                    onChange={(e) =>
+                      setJpDraftFixtures((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, odds2: Number(e.target.value) } : item
+                        )
+                      )
+                    }
+                    aria-label={`Fixture ${idx + 1} Away Odds`}
+                    className="px-2 py-1.5 rounded bg-[#071A3C] border border-[#1B4284] font-mono text-white text-center"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </form>
+      )}
+
       {/* TAB 2: PLATFORM SETTINGS */}
       {subTab === 'settings' && (
         <div className="space-y-5">
@@ -1557,6 +1860,117 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               )}
             </div>
           )}
+
+          {/* Game Sections Availability Controller (Independent from Sportsbook) */}
+          <div className="bg-[#071A3C] border border-[#12336B] rounded-lg p-6 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#113168] pb-3">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Game Sections Controller (Coming Soon Mode)
+                </h2>
+                <p className="text-xs text-[#93B4E8]">
+                  Turn Slots, Live Casino, Skill Games, or Poker to Coming Soon for players. Sportsbook stays completely independent and always live.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSetAllNonSportsComingSoon(true)}
+                  className="px-3.5 py-2 rounded bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-extrabold whitespace-nowrap transition-colors"
+                >
+                  Set All 4 Coming Soon
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetAllNonSportsComingSoon(false)}
+                  className="px-3.5 py-2 rounded bg-[#15803D] hover:bg-[#16A34A] text-white text-xs font-extrabold whitespace-nowrap transition-colors"
+                >
+                  Open All 4 Live
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {/* Sportsbook always independent */}
+              <div className="rounded-lg bg-[#0A224E] border border-[#22C55E]/40 p-3.5 flex flex-col justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-white">Sportsbook</p>
+                  <p className="text-[11px] text-[#93B4E8]">
+                    Independent core feed
+                  </p>
+                </div>
+                <span className="text-[11px] font-extrabold text-[#4ADE80]">
+                  Always Live
+                </span>
+              </div>
+
+              {(
+                [
+                  {
+                    key: 'slotsComingSoon',
+                    label: 'Slots',
+                    desc: '4 Slot Reels & Bonus',
+                  },
+                  {
+                    key: 'liveCasinoComingSoon',
+                    label: 'Live Casino',
+                    desc: 'Roulette & Blackjack',
+                  },
+                  {
+                    key: 'skillGamesComingSoon',
+                    label: 'Skill Games',
+                    desc: 'Aviator, Mines & Dice',
+                  },
+                  {
+                    key: 'pokerComingSoon',
+                    label: 'Poker',
+                    desc: "Casino Hold'em Tables",
+                  },
+                ] as const
+              ).map((sec) => {
+                const isComingSoon = Boolean(formSettings[sec.key]);
+                return (
+                  <button
+                    key={sec.key}
+                    type="button"
+                    onClick={() =>
+                      handleToggleSectionComingSoon(sec.key, sec.label)
+                    }
+                    className={`rounded-lg border p-3.5 text-left flex flex-col justify-between gap-2 transition-colors ${
+                      isComingSoon
+                        ? 'bg-[#3F2107]/60 border-[#F59E0B] hover:border-[#F7C600]'
+                        : 'bg-[#0A224E] border-[#1B4284] hover:border-[#F7C600]'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-xs font-extrabold text-white">
+                        {sec.label}
+                      </p>
+                      <p className="text-[11px] text-[#93B4E8]">{sec.desc}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[11px] font-extrabold ${
+                          isComingSoon ? 'text-[#FBBF24]' : 'text-[#4ADE80]'
+                        }`}
+                      >
+                        {isComingSoon ? 'Coming Soon' : 'Live Now'}
+                      </span>
+                      <span className="text-[10px] font-bold text-[#CBD5E1] underline">
+                        {isComingSoon ? 'Set Live' : 'Set Coming Soon'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {settingsSavedMsg && (
+              <p className="text-xs font-semibold text-[#4ADE80]">
+                {settingsSavedMsg}
+              </p>
+            )}
+          </div>
 
           <form
             onSubmit={handleSaveSettings}

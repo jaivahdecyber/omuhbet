@@ -34,6 +34,8 @@ import {
   HarakaPayBalanceResponse,
   HarakaPayCollectResponse,
   HarakaPayStatusResponse,
+  JackpotFixture,
+  JackpotRound,
   Language,
   LiveFeedFixture,
   LookupSlipResult,
@@ -66,8 +68,18 @@ import { AuthModal } from './components/AuthModal';
 import { PigaBonusModal } from './components/PigaBonusModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { AdminPanelView } from './components/AdminPanelView';
-import { evaluateBetOutcome } from './utils/betSettlement';
+import {
+  calculateDynamicCashout,
+  evaluateBetOutcome,
+} from './utils/betSettlement';
 import { Footer } from './components/Footer';
+import {
+  InAppAlert,
+  NotificationAlertsBar,
+} from './components/NotificationAlertsBar';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { playSoundFx } from './utils/soundFx';
+import { ComingSoonView } from './components/ComingSoonView';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'sudowhoamiadmin@gmail.com';
 
@@ -163,6 +175,7 @@ export default function App() {
   const [settings, setSettings] = useState<PlatformSettings>(
     DEFAULT_PLATFORM_SETTINGS
   );
+  const [jackpotRound, setJackpotRound] = useState<JackpotRound | null>(null);
 
   const [selectedSport, setSelectedSport] = useState<SportKey>('all');
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
@@ -181,8 +194,15 @@ export default function App() {
     null
   );
   const [placedBets, setPlacedBets] = useState<PlacedBet[]>([]);
+  const [betsSnapshotUid, setBetsSnapshotUid] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [pendingDeposits, setPendingDeposits] = useState<PendingDepositRecord[]>([]);
+  const [inAppAlerts, setInAppAlerts] = useState<InAppAlert[]>([]);
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   const [walletOpen, setWalletOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -195,6 +215,10 @@ export default function App() {
   const autoSettleSignatureRef = useRef<string>('');
   const autoSettleInFlightRef = useRef<boolean>(false);
   const processingOrdersRef = useRef<Set<string>>(new Set());
+  const betsBaselineUidRef = useRef<string | null>(null);
+  const knownWonBetIdsRef = useRef<Set<string>>(new Set());
+  const depositsBaselineUidRef = useRef<string | null>(null);
+  const knownCompletedDepositIdsRef = useRef<Set<string>>(new Set());
   const prevGrantRef = useRef<{ ready: boolean; granted: boolean; role: AdminRole | null }>({
     ready: false,
     granted: false,
@@ -248,6 +272,45 @@ export default function App() {
       .filter((m) => !m.matchDate || m.matchDate >= currentEatDate);
   }, [allAdminMatches, currentEatDate]);
 
+  // Active 13-Match Jackpot fixtures: Admin-published round or real upcoming 3-way matches
+  const activeJackpotFixtures: JackpotFixture[] = useMemo(() => {
+    if (
+      jackpotRound &&
+      Array.isArray(jackpotRound.fixtures) &&
+      jackpotRound.fixtures.length === 13
+    ) {
+      return jackpotRound.fixtures;
+    }
+    const realPool = publishedMatches
+      .filter(
+        (m) =>
+          !m.twoWayOnly &&
+          m.gameStatus !== 'completed' &&
+          m.markets.main.length >= 3
+      )
+      .slice(0, 13)
+      .map(
+        (m, idx): JackpotFixture => ({
+          id: m.id,
+          matchId: m.id,
+          order: idx + 1,
+          league: m.leagueName,
+          homeTeam: m.homeTeam,
+          awayTeam: m.awayTeam,
+          kickoff: m.kickoff,
+          odds1: m.markets.main[0]?.odds ?? 2.1,
+          oddsX: m.markets.main[1]?.odds ?? 3.2,
+          odds2: m.markets.main[2]?.odds ?? 3.1,
+        })
+      );
+    if (realPool.length === 13) return realPool;
+    const usedIds = new Set(realPool.map((f) => f.id));
+    const fallbackNeeded = JACKPOT_FIXTURES.filter((f) => !usedIds.has(f.id))
+      .slice(0, 13 - realPool.length)
+      .map((f, idx) => ({ ...f, order: realPool.length + idx + 1 }));
+    return [...realPool, ...fallbackNeeded];
+  }, [jackpotRound, publishedMatches]);
+
   // Combined matches (Firestore + Live Feed) so Bet History always sees live scores & FT Won/Lost results
   const betHistoryMatches = useMemo(() => {
     const map = new Map<string, Match>();
@@ -292,7 +355,7 @@ export default function App() {
     return Array.from(map.values());
   }, [allAdminMatches, liveFeedFixtures]);
 
-  // Public listener: Platform Settings
+  // Public listeners: Platform Settings & 13-Match Jackpot Round
   useEffect(() => {
     const unsubSettings = onSnapshot(
       doc(db, 'platform', 'settings'),
@@ -317,6 +380,10 @@ export default function App() {
               d.pigaBonusMaxPercent ?? DEFAULT_PLATFORM_SETTINGS.pigaBonusMaxPercent
             ),
             maintenanceMode: Boolean(d.maintenanceMode),
+            slotsComingSoon: Boolean(d.slotsComingSoon),
+            liveCasinoComingSoon: Boolean(d.liveCasinoComingSoon),
+            skillGamesComingSoon: Boolean(d.skillGamesComingSoon),
+            pokerComingSoon: Boolean(d.pokerComingSoon),
             updatedByEmail: String(
               d.updatedByEmail ?? DEFAULT_PLATFORM_SETTINGS.updatedByEmail
             ),
@@ -326,8 +393,30 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.GET, 'platform/settings')
     );
 
+    const unsubJackpot = onSnapshot(
+      doc(db, 'platform', 'jackpot'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setJackpotRound({
+            roundTitle: String(
+              d.roundTitle || 'OMUHBET Weekly 13-Match Jackpot'
+            ),
+            fixtures: Array.isArray(d.fixtures)
+              ? (d.fixtures as JackpotFixture[])
+              : [],
+            updatedByEmail: String(d.updatedByEmail || ''),
+          });
+        } else {
+          setJackpotRound(null);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, 'platform/jackpot')
+    );
+
     return () => {
       unsubSettings();
+      unsubJackpot();
     };
   }, []);
 
@@ -408,9 +497,15 @@ export default function App() {
         setAdminGrantRole(null);
         setRolePromotionBanner(null);
         prevGrantRef.current = { ready: false, granted: false, role: null };
+        betsBaselineUidRef.current = null;
+        knownWonBetIdsRef.current.clear();
+        depositsBaselineUidRef.current = null;
+        knownCompletedDepositIdsRef.current.clear();
+        setBetsSnapshotUid(null);
         setPlacedBets([]);
         setTransactions([]);
         setPendingDeposits([]);
+        setInAppAlerts([]);
         return;
       }
 
@@ -549,6 +644,7 @@ export default function App() {
         });
         rows.sort((a, b) => b._ms - a._ms);
         setPlacedBets(rows.map(({ _ms: _, ...rest }) => rest));
+        setBetsSnapshotUid(uid);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/bets`)
     );
@@ -608,7 +704,59 @@ export default function App() {
           }
         );
         rows.sort((a, b) => b._ms - a._ms);
-        setPendingDeposits(rows.map(({ _ms: _, ...rest }) => rest));
+        const cleanRows = rows.map(({ _ms: _, ...rest }) => rest);
+
+        if (depositsBaselineUidRef.current !== uid) {
+          knownCompletedDepositIdsRef.current = new Set(
+            cleanRows
+              .filter((r) => r.status === 'completed')
+              .map((r) => r.orderId)
+          );
+          depositsBaselineUidRef.current = uid;
+        } else {
+          const newlyCompleted = cleanRows.filter(
+            (r) =>
+              r.status === 'completed' &&
+              !knownCompletedDepositIdsRef.current.has(r.orderId)
+          );
+          if (newlyCompleted.length > 0) {
+            newlyCompleted.forEach((r) => {
+              knownCompletedDepositIdsRef.current.add(r.orderId);
+            });
+            playSoundFx('deposit');
+            const latest = newlyCompleted[0];
+            const title = 'Deposit Confirmed!';
+            const message = `${formatTZS(latest.amount)} (${latest.provider.toUpperCase()}) added to your OMUHBET wallet.`;
+            setInAppAlerts((prev) =>
+              [
+                {
+                  id: `dep-${latest.orderId}`,
+                  kind: 'deposit' as const,
+                  title,
+                  message,
+                  actionLabel: 'Open Wallet',
+                  onAction: () => setWalletOpen(true),
+                },
+                ...prev,
+              ].slice(0, 4)
+            );
+            if (
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted'
+            ) {
+              try {
+                new Notification(title, {
+                  body: message,
+                  icon: '/pwa-192x192.png',
+                });
+              } catch {
+                // Ignore browser notification failure
+              }
+            }
+          }
+        }
+
+        setPendingDeposits(cleanRows);
       },
       (err) =>
         handleFirestoreError(err, OperationType.LIST, `users/${uid}/pendingDeposits`)
@@ -624,6 +772,102 @@ export default function App() {
       unsubPendingDeposits();
     };
   }, [authReady, firebaseUser]);
+
+  const handleEnablePushAlerts = useCallback(async () => {
+    if (typeof Notification === 'undefined') {
+      setPushPermission('unsupported');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setPushPermission(perm);
+    } catch {
+      // Ignore blocked permission prompts
+    }
+  }, []);
+
+  // Real-time Bet Won Alerts (fires when a bet settles as Won or all legs win live)
+  useEffect(() => {
+    if (!firebaseUser || betsSnapshotUid !== firebaseUser.uid) return;
+    const uid = firebaseUser.uid;
+
+    const wonBets = placedBets.filter((b) => {
+      if (b.status === 'won') return true;
+      const ev = evaluateBetOutcome(
+        b,
+        betHistoryMatches,
+        settings.jackpotPrizePool
+      );
+      return ev.effectiveStatus === 'won';
+    });
+
+    if (betsBaselineUidRef.current !== uid) {
+      knownWonBetIdsRef.current = new Set(wonBets.map((b) => b.id));
+      betsBaselineUidRef.current = uid;
+      return;
+    }
+
+    const newlyWon = wonBets.filter(
+      (b) => !knownWonBetIdsRef.current.has(b.id)
+    );
+    if (newlyWon.length === 0) return;
+
+    newlyWon.forEach((b) => knownWonBetIdsRef.current.add(b.id));
+    playSoundFx('win');
+
+    const firstWin = newlyWon[0];
+    const ev = evaluateBetOutcome(
+      firstWin,
+      betHistoryMatches,
+      settings.jackpotPrizePool
+    );
+    const payoutAmt =
+      firstWin.type === 'jackpot' &&
+      typeof ev.jackpotProjectedPayout === 'number'
+        ? ev.jackpotProjectedPayout
+        : Math.round(firstWin.potentialPayout);
+
+    const title = language === 'sw' ? 'Mkeka Umeshinda!' : 'Bet Won!';
+    const message =
+      language === 'sw'
+        ? `Tiketi ${firstWin.betCode} imeshinda ${formatTZS(payoutAmt)}.`
+        : `Ticket ${firstWin.betCode} won ${formatTZS(payoutAmt)}!`;
+
+    setInAppAlerts((prev) =>
+      [
+        {
+          id: `win-${firstWin.id}`,
+          kind: 'bet_won' as const,
+          title,
+          message,
+          actionLabel: language === 'sw' ? 'Tazama Mikeka' : 'View My Bets',
+          onAction: () => setActiveTab('mybets'),
+        },
+        ...prev,
+      ].slice(0, 4)
+    );
+
+    if (
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(title, {
+          body: message,
+          icon: '/pwa-192x192.png',
+        });
+      } catch {
+        // Ignore browser notification failure
+      }
+    }
+  }, [
+    firebaseUser,
+    betsSnapshotUid,
+    placedBets,
+    betHistoryMatches,
+    settings.jackpotPrizePool,
+    language,
+  ]);
 
   // Admin-driven automatic Firestore reconciliation:
   // 1) Import real exact fixtures as 'pending' for admin odds & approval
@@ -914,7 +1158,11 @@ export default function App() {
               : [],
           };
 
-          const evaluation = evaluateBetOutcome(betObj, betHistoryMatches);
+          const evaluation = evaluateBetOutcome(
+            betObj,
+            betHistoryMatches,
+            settings.jackpotPrizePool
+          );
           if (
             evaluation.effectiveStatus !== 'won' &&
             evaluation.effectiveStatus !== 'lost'
@@ -935,7 +1183,12 @@ export default function App() {
               const userSnap = await tx.get(userRef);
               if (!userSnap.exists()) return;
               const currentBalance = Number(userSnap.data()?.balance ?? 0);
-              const payout = Math.max(0, Math.round(betObj.potentialPayout));
+              const rawPayout =
+                betObj.type === 'jackpot' &&
+                typeof evaluation.jackpotProjectedPayout === 'number'
+                  ? evaluation.jackpotProjectedPayout
+                  : betObj.potentialPayout;
+              const payout = Math.max(0, Math.round(rawPayout));
               tx.update(userRef, {
                 balance: currentBalance + payout,
                 updatedAt: serverTimestamp(),
@@ -978,7 +1231,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, firebaseUser, completedMatchesSig, betHistoryMatches]);
+  }, [
+    isAdmin,
+    firebaseUser,
+    completedMatchesSig,
+    betHistoryMatches,
+    settings.jackpotPrizePool,
+  ]);
 
   const handleManualSyncNow = useCallback(async () => {
     await fetchLiveFeedNow();
@@ -1153,10 +1412,11 @@ export default function App() {
   const handleSubmitJackpot = async (picks: Record<string, '1' | 'X' | '2'>) => {
     const jpStake = settings.jackpotTicketPrice;
     if (!user || user.suspended || user.balance < jpStake) return;
+    if (!activeJackpotFixtures.every((f) => Boolean(picks[f.id]))) return;
     const betCode = `JP-${Math.floor(10000 + Math.random() * 89999)}`;
 
-    const jpSelections: BetSlipSelection[] = JACKPOT_FIXTURES.map((f) => ({
-      matchId: f.id,
+    const jpSelections: BetSlipSelection[] = activeJackpotFixtures.map((f) => ({
+      matchId: f.matchId || f.id,
       outcomeId: `${f.id}-${picks[f.id]}`,
       matchLabel: `${f.homeTeam} vs ${f.awayTeam}`,
       leagueName: f.league,
@@ -1209,6 +1469,7 @@ export default function App() {
 
     try {
       await batch.commit();
+      playSoundFx('deal');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/bets/${betId}`);
     }
@@ -1217,7 +1478,9 @@ export default function App() {
   const handleCashoutBet = async (betId: string) => {
     if (!user || user.suspended) return;
     const target = placedBets.find((b) => b.id === betId);
-    if (!target || target.status !== 'open' || target.cashoutOffer <= 0) return;
+    if (!target || target.status !== 'open') return;
+    const liveOffer = calculateDynamicCashout(target, betHistoryMatches);
+    if (liveOffer <= 0) return;
 
     const txId = `tx-${Date.now()}`;
     const nowLabel = new Date().toLocaleTimeString([], {
@@ -1232,13 +1495,13 @@ export default function App() {
       updatedAt: serverTimestamp(),
     });
     batch.update(doc(db, 'users', user.uid), {
-      balance: user.balance + target.cashoutOffer,
+      balance: user.balance + liveOffer,
       updatedAt: serverTimestamp(),
     });
     batch.set(doc(db, 'users', user.uid, 'transactions', txId), {
       uid: user.uid,
       type: 'cashout',
-      amount: target.cashoutOffer,
+      amount: liveOffer,
       timestamp: `Today, ${nowLabel}`,
       reference: target.betCode,
       createdAt: serverTimestamp(),
@@ -1246,6 +1509,7 @@ export default function App() {
 
     try {
       await batch.commit();
+      playSoundFx('cashout');
     } catch (err) {
       handleFirestoreError(
         err,
@@ -1748,13 +2012,28 @@ export default function App() {
   };
 
   const casinoCategoryByTab: Partial<Record<MainTab, CasinoCategory>> = {
-    slots: 'all',
+    slots: 'slots',
     'live-casino': 'live',
     'skill-games': 'crash',
     poker: 'table',
   };
 
   const activeCasinoCategory = casinoCategoryByTab[activeTab];
+  const comingSoonSection:
+    | 'slots'
+    | 'live-casino'
+    | 'skill-games'
+    | 'poker'
+    | null =
+    activeTab === 'slots' && settings.slotsComingSoon
+      ? 'slots'
+      : activeTab === 'live-casino' && settings.liveCasinoComingSoon
+      ? 'live-casino'
+      : activeTab === 'skill-games' && settings.skillGamesComingSoon
+      ? 'skill-games'
+      : activeTab === 'poker' && settings.pokerComingSoon
+      ? 'poker'
+      : null;
   const isBlockedByMaintenance = settings.maintenanceMode && !isAdmin;
 
   return (
@@ -1880,6 +2159,7 @@ export default function App() {
                     language={language}
                     selections={selections}
                     matches={betHistoryMatches}
+                    prizePool={settings.jackpotPrizePool}
                     onRemoveSelection={(id) =>
                       setSelections((prev) => prev.filter((s) => s.outcomeId !== id))
                     }
@@ -1901,21 +2181,39 @@ export default function App() {
               </div>
             )}
 
-            {activeCasinoCategory && (
-              <CasinoView
+            {comingSoonSection ? (
+              <ComingSoonView
+                section={comingSoonSection}
                 language={language}
-                user={user}
-                initialCategory={activeCasinoCategory}
-                onCasinoWager={handleCasinoWager}
-                onOpenAuth={() => setAuthOpen(true)}
-                onOpenDeposit={() => setWalletOpen(true)}
+                settings={settings}
+                isAdmin={isAdmin}
+                onNavigateTab={setActiveTab}
               />
+            ) : (
+              activeCasinoCategory && (
+                <CasinoView
+                  language={language}
+                  user={user}
+                  initialCategory={activeCasinoCategory}
+                  comingSoonFlags={{
+                    slots: settings.slotsComingSoon,
+                    liveCasino: settings.liveCasinoComingSoon,
+                    skillGames: settings.skillGamesComingSoon,
+                    poker: settings.pokerComingSoon,
+                  }}
+                  onCasinoWager={handleCasinoWager}
+                  onOpenAuth={() => setAuthOpen(true)}
+                  onOpenDeposit={() => setWalletOpen(true)}
+                />
+              )
             )}
 
             {activeTab === 'jackpot' && (
               <JackpotView
                 language={language}
                 user={user}
+                fixtures={activeJackpotFixtures}
+                roundTitle={jackpotRound?.roundTitle}
                 ticketPrice={settings.jackpotTicketPrice}
                 prizePool={settings.jackpotPrizePool}
                 onSubmitJackpot={handleSubmitJackpot}
@@ -1929,6 +2227,7 @@ export default function App() {
                 language={language}
                 bets={placedBets}
                 matches={betHistoryMatches}
+                prizePool={settings.jackpotPrizePool}
                 onCashoutBet={handleCashoutBet}
                 onBrowseSports={() => setActiveTab('sports')}
               />
@@ -1941,6 +2240,7 @@ export default function App() {
                   isAdmin={isAdmin}
                   isSuperAdmin={isSuperAdmin}
                   settings={settings}
+                  jackpotRound={jackpotRound}
                   matches={allAdminMatches}
                   currentEatDate={currentEatDate}
                   feedSyncing={feedSyncing}
@@ -2010,6 +2310,7 @@ export default function App() {
               language={language}
               selections={selections}
               matches={betHistoryMatches}
+              prizePool={settings.jackpotPrizePool}
               onRemoveSelection={(id) =>
                 setSelections((prev) => prev.filter((s) => s.outcomeId !== id))
               }
@@ -2076,6 +2377,18 @@ export default function App() {
         onClose={() => setResetPwdOpen(false)}
         language={language}
       />
+
+      <NotificationAlertsBar
+        language={language}
+        alerts={inAppAlerts}
+        onDismiss={(id) =>
+          setInAppAlerts((prev) => prev.filter((item) => item.id !== id))
+        }
+        pushPermission={pushPermission}
+        onEnablePushAlerts={handleEnablePushAlerts}
+      />
+
+      <OfflineIndicator language={language} />
 
       <Footer
         language={language}
