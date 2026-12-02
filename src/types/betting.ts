@@ -132,14 +132,52 @@ export interface JackpotFixture {
 
 export type CasinoCategory = 'all' | 'crash' | 'slots' | 'live' | 'table';
 
+export type SlotLobbyFilter =
+  | 'all'
+  | 'new'
+  | 'table'
+  | 'buy-bonus'
+  | 'crash'
+  | 'lottery'
+  | 'jackpots'
+  | 'drops-wins'
+  | 'live';
+
+export type SlotPosterTheme =
+  | 'medusa'
+  | 'fruits'
+  | 'crown-pot'
+  | 'buffalo'
+  | 'clover'
+  | 'fiery-777'
+  | 'super-hot'
+  | 'fortune-surge'
+  | 'rapid-boost'
+  | 'aviator'
+  | 'royal'
+  | 'shining-crown'
+  | 'joker'
+  | 'eruption'
+  | 'sultan'
+  | 'dazzling'
+  | 'keno'
+  | 'mines'
+  | 'blackjack'
+  | 'holdem'
+  | 'book';
+
 export interface CasinoGame {
   id: string;
   title: string;
   provider: string;
+  providerId: string;
   category: Exclude<CasinoCategory, 'all'>;
+  tags: Exclude<SlotLobbyFilter, 'all'>[];
   rtp: string;
   minStake: number;
   image?: string;
+  posterTheme: SlotPosterTheme;
+  badgeText?: string;
   interactiveType: 'crash' | 'slots' | 'roulette' | 'demo';
 }
 

@@ -3,12 +3,15 @@ import { AlertTriangle, ReceiptText, Shield, Wrench, X } from 'lucide-react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -63,6 +66,7 @@ import { AuthModal } from './components/AuthModal';
 import { PigaBonusModal } from './components/PigaBonusModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { AdminPanelView } from './components/AdminPanelView';
+import { evaluateBetOutcome } from './utils/betSettlement';
 import { Footer } from './components/Footer';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'sudowhoamiadmin@gmail.com';
@@ -188,6 +192,8 @@ export default function App() {
   const pendingPhoneRef = useRef<string>('');
   const lastAutoSyncSignatureRef = useRef<string>('');
   const syncInFlightRef = useRef<boolean>(false);
+  const autoSettleSignatureRef = useRef<string>('');
+  const autoSettleInFlightRef = useRef<boolean>(false);
   const processingOrdersRef = useRef<Set<string>>(new Set());
   const prevGrantRef = useRef<{ ready: boolean; granted: boolean; role: AdminRole | null }>({
     ready: false,
@@ -241,6 +247,50 @@ export default function App() {
       .filter((m) => m.approvalStatus === 'published')
       .filter((m) => !m.matchDate || m.matchDate >= currentEatDate);
   }, [allAdminMatches, currentEatDate]);
+
+  // Combined matches (Firestore + Live Feed) so Bet History always sees live scores & FT Won/Lost results
+  const betHistoryMatches = useMemo(() => {
+    const map = new Map<string, Match>();
+    allAdminMatches.forEach((m) => map.set(m.id, m));
+    liveFeedFixtures.forEach((f) => {
+      if (!map.has(f.id)) {
+        map.set(f.id, {
+          id: f.id,
+          sport: f.sport,
+          countryId: f.countryId,
+          countryName: f.countryName,
+          countryFlag: f.countryFlag,
+          leagueId: f.leagueId,
+          leagueName: f.leagueName,
+          homeTeam: f.homeTeam,
+          awayTeam: f.awayTeam,
+          kickoff: f.kickoff,
+          timeBucket: f.timeBucket,
+          isLive: f.isLive,
+          liveMinute: f.liveMinute,
+          homeScore: f.homeScore,
+          awayScore: f.awayScore,
+          primarySuspended: f.gameStatus === 'completed',
+          twoWayOnly: f.twoWayOnly,
+          approvalStatus: 'published',
+          gameStatus: f.gameStatus,
+          matchDate: f.matchDate,
+          startTimeIso: f.startTimeIso,
+          source: 'espn',
+          markets: {
+            main: [
+              { id: `${f.id}-1`, label: '1', odds: f.suggestedOdds1 },
+              ...(!f.twoWayOnly && typeof f.suggestedOddsX === 'number'
+                ? [{ id: `${f.id}-X`, label: 'X', odds: f.suggestedOddsX }]
+                : []),
+              { id: `${f.id}-2`, label: '2', odds: f.suggestedOdds2 },
+            ],
+          },
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [allAdminMatches, liveFeedFixtures]);
 
   // Public listener: Platform Settings
   useEffect(() => {
@@ -811,6 +861,124 @@ export default function App() {
     }
     syncLiveAndCleanupFirestore(false);
   }, [isAdmin, matchesLoaded, liveFeedFixtures, firestoreMatchDocs, syncLiveAndCleanupFirestore]);
+
+  // Admin auto-settlement: settle open tickets whose matches have completed with real scores
+  const completedMatchesSig = useMemo(() => {
+    return betHistoryMatches
+      .filter(
+        (m) =>
+          m.gameStatus === 'completed' &&
+          typeof m.homeScore === 'number' &&
+          typeof m.awayScore === 'number'
+      )
+      .map((m) => `${m.id}:${m.homeScore}-${m.awayScore}`)
+      .sort()
+      .join('|');
+  }, [betHistoryMatches]);
+
+  useEffect(() => {
+    if (!isAdmin || !firebaseUser || !completedMatchesSig) return;
+    if (autoSettleInFlightRef.current) return;
+    if (autoSettleSignatureRef.current === completedMatchesSig) return;
+
+    let cancelled = false;
+    autoSettleInFlightRef.current = true;
+    autoSettleSignatureRef.current = completedMatchesSig;
+
+    (async () => {
+      try {
+        const snap = await getDocs(
+          query(collectionGroup(db, 'bets'), where('status', '==', 'open'))
+        );
+        if (cancelled || snap.empty) return;
+
+        for (const betDoc of snap.docs) {
+          if (cancelled) break;
+          const d = betDoc.data();
+          const targetUid = String(d.uid || betDoc.ref.parent.parent?.id || '');
+          if (!targetUid) continue;
+
+          const betObj: PlacedBet = {
+            id: betDoc.id,
+            betCode: String(d.betCode ?? ''),
+            type: (d.type as PlacedBet['type']) ?? 'single',
+            placedAt: String(d.placedAt ?? ''),
+            stake: Number(d.stake ?? 0),
+            totalOdds: Number(d.totalOdds ?? 1),
+            bonusPercent: Number(d.bonusPercent ?? 0),
+            potentialPayout: Number(d.potentialPayout ?? 0),
+            cashoutOffer: Number(d.cashoutOffer ?? 0),
+            status: 'open',
+            selections: Array.isArray(d.selections)
+              ? (d.selections as BetSlipSelection[])
+              : [],
+          };
+
+          const evaluation = evaluateBetOutcome(betObj, betHistoryMatches);
+          if (
+            evaluation.effectiveStatus !== 'won' &&
+            evaluation.effectiveStatus !== 'lost'
+          ) {
+            continue;
+          }
+
+          const finalOutcome = evaluation.effectiveStatus;
+          const betRef = betDoc.ref;
+          const userRef = doc(db, 'users', targetUid);
+
+          await runTransaction(db, async (tx) => {
+            const currentBetSnap = await tx.get(betRef);
+            if (!currentBetSnap.exists()) return;
+            if (currentBetSnap.data()?.status !== 'open') return;
+
+            if (finalOutcome === 'won') {
+              const userSnap = await tx.get(userRef);
+              if (!userSnap.exists()) return;
+              const currentBalance = Number(userSnap.data()?.balance ?? 0);
+              const payout = Math.max(0, Math.round(betObj.potentialPayout));
+              tx.update(userRef, {
+                balance: currentBalance + payout,
+                updatedAt: serverTimestamp(),
+              });
+              const nowLabel = new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const txRef = doc(
+                db,
+                'users',
+                targetUid,
+                'transactions',
+                `tx-win-${betDoc.id}`
+              );
+              tx.set(txRef, {
+                uid: targetUid,
+                type: 'win',
+                amount: payout,
+                timestamp: `Today, ${nowLabel}`,
+                reference: betObj.betCode || betDoc.id,
+                createdAt: serverTimestamp(),
+              });
+            }
+
+            tx.update(betRef, {
+              status: finalOutcome,
+              cashoutOffer: 0,
+              updatedAt: serverTimestamp(),
+            });
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'bets/auto-settle');
+      } finally {
+        autoSettleInFlightRef.current = false;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, firebaseUser, completedMatchesSig, betHistoryMatches]);
 
   const handleManualSyncNow = useCallback(async () => {
     await fetchLiveFeedNow();
@@ -1580,7 +1748,7 @@ export default function App() {
   };
 
   const casinoCategoryByTab: Partial<Record<MainTab, CasinoCategory>> = {
-    slots: 'slots',
+    slots: 'all',
     'live-casino': 'live',
     'skill-games': 'crash',
     poker: 'table',
@@ -1711,7 +1879,7 @@ export default function App() {
                   <BetSlip
                     language={language}
                     selections={selections}
-                    matches={publishedMatches}
+                    matches={betHistoryMatches}
                     onRemoveSelection={(id) =>
                       setSelections((prev) => prev.filter((s) => s.outcomeId !== id))
                     }
@@ -1760,7 +1928,7 @@ export default function App() {
               <MyBetsView
                 language={language}
                 bets={placedBets}
-                matches={publishedMatches}
+                matches={betHistoryMatches}
                 onCashoutBet={handleCashoutBet}
                 onBrowseSports={() => setActiveTab('sports')}
               />
@@ -1841,7 +2009,7 @@ export default function App() {
             <BetSlip
               language={language}
               selections={selections}
-              matches={publishedMatches}
+              matches={betHistoryMatches}
               onRemoveSelection={(id) =>
                 setSelections((prev) => prev.filter((s) => s.outcomeId !== id))
               }

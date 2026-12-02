@@ -10,6 +10,7 @@ import {
 } from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import { calculatePigaBonusPercent, formatTZS } from '../data/sportsData';
+import { evaluateBetOutcome } from '../utils/betSettlement';
 
 interface BetSlipProps {
   language: Language;
@@ -177,7 +178,9 @@ export const BetSlip: React.FC<BetSlipProps> = ({
     }
   };
 
-  const openBets = placedBets.filter((b) => b.status === 'open');
+  const openBets = placedBets.filter(
+    (b) => evaluateBetOutcome(b, matches).effectiveStatus === 'open'
+  );
 
   return (
     <aside
@@ -230,52 +233,92 @@ export const BetSlip: React.FC<BetSlipProps> = ({
               {user ? 'No active bets yet.' : 'Sign in to view your saved bets.'}
             </p>
           ) : (
-            placedBets.slice(0, 6).map((bet) => (
-              <div
-                key={bet.id}
-                className="rounded bg-[#0A224E] border border-[#1B4284] p-3 space-y-2 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono tabular-nums font-bold text-white">
-                    {bet.betCode}
-                  </span>
-                  <span
-                    className={`font-bold capitalize ${
-                      bet.status === 'open'
-                        ? 'text-[#F7C600]'
-                        : bet.status === 'won'
-                        ? 'text-[#22C55E]'
-                        : 'text-[#93B4E8]'
-                    }`}
-                  >
-                    {bet.status.replace('_', ' ')}
-                  </span>
+            placedBets.slice(0, 6).map((bet) => {
+              const evaluation = evaluateBetOutcome(bet, matches);
+              const effStatus = evaluation.effectiveStatus;
+              const firstLeg = bet.selections[0];
+              const firstMatch = firstLeg
+                ? matches.find((m) => m.id === firstLeg.matchId)
+                : undefined;
+
+              return (
+                <div
+                  key={bet.id}
+                  className="rounded bg-[#0A224E] border border-[#1B4284] p-3 space-y-2 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono tabular-nums font-bold text-white">
+                      {bet.betCode}
+                    </span>
+                    <span
+                      className={`font-bold capitalize ${
+                        effStatus === 'open'
+                          ? 'text-[#F7C600]'
+                          : effStatus === 'won'
+                          ? 'text-[#22C55E]'
+                          : effStatus === 'lost'
+                          ? 'text-[#EF4444]'
+                          : 'text-[#38BDF8]'
+                      }`}
+                    >
+                      {effStatus === 'won'
+                        ? language === 'sw'
+                          ? 'Won'
+                          : 'Won'
+                        : effStatus === 'lost'
+                        ? 'Lost'
+                        : effStatus.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#CBD5E1] truncate">
+                    {firstLeg?.matchLabel}
+                    {bet.selections.length > 1
+                      ? ` +${bet.selections.length - 1} more`
+                      : ''}
+                  </p>
+                  {firstMatch &&
+                    (firstMatch.gameStatus === 'live' ||
+                      firstMatch.isLive ||
+                      firstMatch.gameStatus === 'completed') && (
+                      <p className="text-[10px] font-mono text-[#93B4E8]">
+                        {firstMatch.gameStatus === 'completed'
+                          ? `FT (${firstMatch.homeScore ?? 0}:${firstMatch.awayScore ?? 0})`
+                          : `LIVE ${firstMatch.liveMinute || ''} (${firstMatch.homeScore ?? 0}:${firstMatch.awayScore ?? 0})`}
+                      </p>
+                    )}
+                  <div className="flex items-center justify-between text-[11px] text-[#93B4E8]">
+                    <span className="font-mono tabular-nums">
+                      {formatTZS(bet.stake)}
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums font-bold ${
+                        effStatus === 'lost'
+                          ? 'text-[#EF4444] line-through'
+                          : effStatus === 'won'
+                          ? 'text-[#22C55E]'
+                          : 'text-[#F7C600]'
+                      }`}
+                    >
+                      →{' '}
+                      {effStatus === 'lost'
+                        ? formatTZS(0)
+                        : formatTZS(bet.potentialPayout)}
+                    </span>
+                  </div>
+                  {effStatus === 'open' &&
+                    bet.status === 'open' &&
+                    bet.cashoutOffer > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onCashoutBet(bet.id)}
+                        className="w-full py-1.5 rounded bg-[#15803D] hover:bg-[#16A34A] text-white text-[11px] font-bold font-mono tabular-nums"
+                      >
+                        Cashout {formatTZS(bet.cashoutOffer)}
+                      </button>
+                    )}
                 </div>
-                <p className="text-[11px] text-[#CBD5E1] truncate">
-                  {bet.selections[0]?.matchLabel}
-                  {bet.selections.length > 1
-                    ? ` +${bet.selections.length - 1} more`
-                    : ''}
-                </p>
-                <div className="flex items-center justify-between text-[11px] text-[#93B4E8]">
-                  <span className="font-mono tabular-nums">
-                    {formatTZS(bet.stake)}
-                  </span>
-                  <span className="font-mono tabular-nums font-bold text-[#F7C600]">
-                    → {formatTZS(bet.potentialPayout)}
-                  </span>
-                </div>
-                {bet.status === 'open' && bet.cashoutOffer > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onCashoutBet(bet.id)}
-                    className="w-full py-1.5 rounded bg-[#15803D] hover:bg-[#16A34A] text-white text-[11px] font-bold font-mono tabular-nums"
-                  >
-                    Cashout {formatTZS(bet.cashoutOffer)}
-                  </button>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : (

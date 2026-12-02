@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart2,
   ChevronDown,
@@ -24,6 +24,7 @@ import {
 } from '../types/betting';
 import { TRANSLATIONS } from '../data/i18n';
 import { SPORTS_STRIP } from '../data/sportsData';
+import { hasMatchStartedOrFinished } from '../utils/betSettlement';
 import { PromoCarousel } from './PromoCarousel';
 
 interface SportsbookViewProps {
@@ -68,6 +69,12 @@ export const SportsbookView: React.FC<SportsbookViewProps> = ({
   const [upcomingMenuOpen, setUpcomingMenuOpen] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<Record<string, boolean>>({});
   const [expandedMatchIds, setExpandedMatchIds] = useState<Record<string, boolean>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const toggleCountryAccordion = (id: string) => {
     setExpandedCountries((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -177,14 +184,16 @@ export const SportsbookView: React.FC<SportsbookViewProps> = ({
     if (selectedLeague && m.leagueId !== selectedLeague) return false;
 
     const isLiveNow = m.gameStatus === 'live' || m.isLive;
-    const isCompleted = m.gameStatus === 'completed';
+    const startedOrFinished = hasMatchStartedOrFinished(m, nowMs);
 
     if (timeFilter === 'live' && !isLiveNow) return false;
-    if (timeFilter === 'today' && m.timeBucket !== 'today' && !isLiveNow) {
-      return false;
+    if (timeFilter === 'today') {
+      if (startedOrFinished || m.timeBucket !== 'today') {
+        return false;
+      }
     }
     if (timeFilter === 'upcoming') {
-      if (isLiveNow || isCompleted) return false;
+      if (startedOrFinished) return false;
       if (upcomingWindow === 'tomorrow' && m.timeBucket !== 'tomorrow') return false;
       if (upcomingWindow === 'weekend' && m.timeBucket !== 'weekend') return false;
     }
@@ -385,17 +394,28 @@ export const SportsbookView: React.FC<SportsbookViewProps> = ({
 
       {/* Center Column */}
       <div className="space-y-3 min-w-0">
-        {/* Promo Carousel */}
+        {/* Promo Carousel - Hot Games from Available Matches */}
         <PromoCarousel
           language={language}
           settings={settings}
+          matches={matches}
+          activeTimeFilter={timeFilter}
+          nowMs={nowMs}
+          selections={selections}
+          onToggleSelection={onToggleSelection}
           onNavigateTab={onNavigateTab}
-          onOpenPigaBonus={onOpenPigaBonus}
-          onSelectDerby={() => {
-            onSelectSport('football');
-            onSelectLeague('nbc-pl');
-            onSelectCountry('tanzania');
-            setTimeFilter('today');
+          onSelectFeaturedMatch={(m) => {
+            onSelectSport(m.sport);
+            onSelectCountry(m.countryId);
+            onSelectLeague(m.leagueId);
+            if (m.isLive || m.gameStatus === 'live') {
+              setTimeFilter('live');
+            } else if (m.timeBucket === 'today') {
+              setTimeFilter('today');
+            } else {
+              setTimeFilter('upcoming');
+              setUpcomingWindow('all');
+            }
           }}
         />
 
@@ -591,21 +611,53 @@ export const SportsbookView: React.FC<SportsbookViewProps> = ({
                 ? language === 'sw'
                   ? 'Hakuna mechi zilizochapishwa bado. Mechi halisi zinapopata odds na idhini ya Admin zitaonekana hapa.'
                   : 'No published matches yet. Real live fixtures will appear here once approved with odds by the Admin.'
+                : timeFilter === 'today'
+                ? language === 'sw'
+                  ? 'Hakuna mechi za leo ambazo hazijaanza. Mechi zinazoendelea zinapatikana kwenye Live au Historia ya Mikeka (My Bets) kama uliweka mkeka.'
+                  : 'No unstarted matches remaining for today. Live games are shown under Live, and any match you bet on stays in My Bets.'
                 : tFilters.noMatches}
             </p>
             {matches.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectSport('all');
-                  onSelectCountry(null);
-                  onSelectLeague(null);
-                  setTimeFilter('today');
-                }}
-                className="px-4 py-2 rounded bg-[#F7C600] text-[#061838] text-xs font-extrabold"
-              >
-                {tFilters.resetFilters}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {timeFilter === 'today' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setTimeFilter('live')}
+                      className="px-4 py-2 rounded bg-[#16A34A] text-white text-xs font-extrabold"
+                    >
+                      {tFilters.live}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTimeFilter('upcoming');
+                        setUpcomingWindow('all');
+                      }}
+                      className="px-4 py-2 rounded bg-[#F7C600] text-[#061838] text-xs font-extrabold"
+                    >
+                      {tFilters.upcoming}
+                    </button>
+                  </>
+                )}
+                {(selectedSport !== 'all' ||
+                  selectedCountry ||
+                  selectedLeague ||
+                  timeFilter !== 'today') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectSport('all');
+                      onSelectCountry(null);
+                      onSelectLeague(null);
+                      setTimeFilter('today');
+                    }}
+                    className="px-4 py-2 rounded bg-[#0E2B5C] border border-[#1B4284] text-white text-xs font-extrabold"
+                  >
+                    {tFilters.resetFilters}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ) : (
@@ -923,8 +975,7 @@ export const SportsbookView: React.FC<SportsbookViewProps> = ({
                               {!match.markets.doubleChance && !match.markets.btts && (
                                 <div className="sm:col-span-2 flex items-center justify-between text-[#475569]">
                                   <span>
-                                    Head-to-Head Form: {match.homeTeam} (W-W-D) vs{' '}
-                                    {match.awayTeam} (L-W-W)
+                                    {match.homeTeam} vs {match.awayTeam} · {match.kickoff}
                                   </span>
                                   <span className="font-mono text-[11px]">
                                     {match.countryName} · {match.leagueName}
